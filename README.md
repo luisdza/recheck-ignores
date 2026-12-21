@@ -2,9 +2,31 @@
 
 Ignored a vulnerability? Recheck the reason, not just the expiry date.
 
-A GitHub Action pulls a repository's security data from GitHub, finds every decision not to fix
-something, and opens one issue for each decision whose reason may no longer hold. A person
-decides what to do. Nothing on GitHub is changed except those issues.
+Every security exception rests on a reason: "only used by the tests", "no fix exists", "the WAF
+blocks it". Most tools ask for another look when an exception gets old. recheck asks whether its
+reason is still true, on every run, using what GitHub already knows.
+
+```text
+Day 0  lodash alert dismissed: "Only used by the test suite. assumes: dev-only"
+       The usual review is in 90 days.
+Day 1  dev-only: supported (every alert for lodash is development-scoped)
+Day 2  lodash becomes a runtime dependency
+       dev-only: contradicted, so an issue opens, 88 days before the review was due
+```
+
+That example is [a test](tests/test_assumptions.py)
+(`test_a_90_day_exception_is_invalidated_on_day_two`), and so is
+[its sibling](tests/test_assumptions.py), where one expired compensating control flags every
+decision resting on it in a single run.
+
+**What it does.** A GitHub Action reads a repository's security data from GitHub, finds every
+decision not to fix something, tests the assumptions each decision names, and keeps one issue
+for each decision whose reason may no longer hold. A person decides what to do. Nothing on
+GitHub is changed except those issues.
+
+**What it is not.** It is not a vulnerability scanner: it reads the alerts GitHub's own tools
+raised. It is not a GRC platform: there is no database or dashboard, and decisions stay where
+they were made, in GitHub.
 
 A composite action: Python 3.10+, standard library only, and the [GitHub CLI](https://cli.github.com/).
 
@@ -33,6 +55,11 @@ original alert. The signals do not prove that the original decision was wrong.
 >
 > - Recorded by: bob, 2026-02-01
 > - Recorded reason or status: dismissed as tolerable\_risk: no comment
+> - Kind: risk accepted
+> - State: `unknown`
+>
+> Name what this decision assumes in its comment, such as `assumes: dev-only`, and each run will
+> test it. See the README for the assumptions recheck can test.
 >
 > ### Why review?
 >
@@ -48,6 +75,10 @@ original alert. The signals do not prove that the original decision was wrong.
 > or update the recorded decision.
 >
 > This issue closes after a later run finds no triggers, if the source is available.
+>
+> ### History
+>
+> - 2026-06-01: `unknown`, triggered by `new_advisory`, `no_reason`, `review_due` (opened)
 
 ## What counts as a decision
 
@@ -67,11 +98,6 @@ in the dismissal or closing comment, and each run tests it against what GitHub r
 ```text
 Only used by the test suite. assumes: dev-only
 ```
-
-The shortest demonstration is a test: [an exception granted for 90 days is invalidated on day
-two](tests/test_assumptions.py), when the package it covers becomes a runtime dependency
-(`test_a_90_day_exception_is_invalidated_on_day_two`). Another shows one expired control
-flagging every decision resting on it in a single run.
 
 | Assumption | Holds while | Can be named on |
 |---|---|---|
@@ -140,7 +166,7 @@ Other tools already remind people about open alerts. To recheck only decisions, 
 | `dependabot_ignored` | a maintainer told Dependabot to ignore the update, so no newer PR will come |
 | `group_details_unavailable` | a closed grouped Dependabot PR has missing or ambiguous package details |
 | `auto_dismissed_severe` | an auto-triage rule dismissed a high or critical alert (a rule's age alone never flags it) |
-| `likely_exploited` | GitHub's EPSS score for the advisory is at least `--epss` (default 0.1, a 10% chance in 30 days) |
+| `elevated_exploitation_probability` | GitHub's EPSS score for the advisory is at least `--epss` (default 0.1, a 10% chance of exploitation in 30 days). EPSS is a forecast, not evidence of exploitation; this trigger was called `likely_exploited` until 2026-12 |
 | `past_due` | an alert has been open longer than its severity allows: critical 7 days, high 30, medium 90, low 180 |
 | `secret_active` | a secret was closed without revoking it, or marked revoked, and GitHub's validity check says it still works |
 | `secret_open` | a secret scanning alert is open |
@@ -185,7 +211,7 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 | `issues-token` | the run's token | token to write the issues with |
 | `open-issues` | `true` | anything else only writes the report |
 | `review-days` | `90` | recheck every explicit decision after this many days |
-| `epss` | `0.1` | EPSS probability that counts as likely exploitation |
+| `epss` | `0.1` | EPSS probability of exploitation within 30 days that counts as elevated |
 | `untriaged` | `true` | anything else leaves out alerts nobody has decided about |
 | `evidence-days` | `7` | evidence older than this cannot support a named assumption |
 
@@ -204,7 +230,8 @@ the workflow runs in. Do not run it in a public repository against a private one
 
 ## Releasing
 
-Callers use a tag. After a change is merged, move the major tag:
+Callers use a tag. After a change is merged, note it in [CHANGELOG.md](CHANGELOG.md), then move
+the major tag:
 
 ```bash
 git tag -f v1 && git push -f origin v1     # or create v1.1.0 and v1 for a release

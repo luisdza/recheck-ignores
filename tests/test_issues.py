@@ -391,3 +391,28 @@ def test_an_issue_gets_its_kind_label_once_and_loses_a_stale_one():
         "recheck: untriaged",
     ]
     assert gh.did("comment") == []  # a label is not news
+
+
+def test_a_renamed_trigger_retitles_old_issues_without_commenting():
+    d = {x.id: x for x in decisions()}["dependabot-package-npm-tar"]
+    assert "elevated_exploitation_probability" in {t for t, _ in d.triggers}
+    # The issue as the previous version wrote it: old trigger name in title and fingerprint.
+    renamed = [
+        ("likely_exploited", why) if t.startswith("elevated") else (t, why) for t, why in d.triggers
+    ]
+    old = analyse.Decision(**{**d.__dict__, "triggers": renamed})
+    issue = issue_for(old, 1)
+    gh = FakeGh([issue])
+    done = issues.sync([d], "owner/site", "owner/site", ALL, gh)
+    assert done["updated"] == ["dependabot-package-npm-tar"]
+    assert done["commented"] == []
+    edit = gh.did("edit")[0]
+    assert "elevated_exploitation_probability" in edit[edit.index("--title") + 1]
+
+
+def test_the_fingerprint_ignores_the_rename():
+    d = {x.id: x for x in decisions()}["dependabot-package-npm-tar"]
+    renamed = [
+        ("likely_exploited", why) if t.startswith("elevated") else (t, why) for t, why in d.triggers
+    ]
+    assert issues.state(analyse.Decision(**{**d.__dict__, "triggers": renamed})) == issues.state(d)

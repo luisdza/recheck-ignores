@@ -192,7 +192,7 @@ class Policy:
     sla_days: dict[str, int] = field(
         default_factory=lambda: {"critical": 7, "high": 30, "medium": 90, "low": 180}
     )
-    epss: float = 0.1  # EPSS probability (0-1) that counts as likely exploitation
+    epss: float = 0.1  # EPSS probability (0-1) that counts as elevated
     evidence_days: int = 7  # evidence older than this cannot support an assumption
 
     def __post_init__(self) -> None:
@@ -575,13 +575,20 @@ class Rules:
                 )
             )
 
-    def likely_exploited(self, d: Decision, alerts: list[Json]) -> None:
-        """Flag the alert most likely to be exploited, if any reaches the EPSS threshold."""
+    def elevated_exploitation_probability(self, d: Decision, alerts: list[Json]) -> None:
+        """Flag the alert with the highest EPSS probability, if any reaches the threshold.
+
+        EPSS estimates the chance of exploitation in the next 30 days; it is not evidence that
+        an advisory is being exploited, so the trigger does not say so.
+        """
         scored = [(s, a) for a in alerts if (s := epss(a)) is not None and s >= self.policy.epss]
         if scored:
             s, a = max(scored, key=lambda x: x[0])
             d.triggers.append(
-                ("likely_exploited", f"{ghsa(a)}: EPSS {s:.0%} chance of exploitation in 30 days")
+                (
+                    "elevated_exploitation_probability",
+                    f"{ghsa(a)}: EPSS {s:.0%} chance of exploitation in 30 days",
+                )
             )
 
 
@@ -615,7 +622,7 @@ def dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[Decisi
         rules.no_reason(d, comment, "dismissed")
         rules.review_due(d)
         rules.new_advisory(d, pkg, skip=a["number"], ecosystem=package.get("ecosystem"))
-        rules.likely_exploited(d, [a])
+        rules.elevated_exploitation_probability(d, [a])
         found.append(d)
     return found
 
@@ -626,7 +633,7 @@ def auto_dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[D
     GitHub does not say which rule dismissed an alert, but rules filter mainly on ecosystem
     and scope (the preset one dismisses development-scoped npm alerts). A rule is a standing
     decision that is never made again, so it is flagged only for what it dismissed: a high or
-    critical alert, or one likely to be exploited; not for its age.
+    critical alert, or one with an elevated EPSS probability; not for its age.
     """
     groups: defaultdict[tuple[str, str], list[Json]] = defaultdict(list)
     for a in alerts:
@@ -670,7 +677,7 @@ def auto_dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[D
                     ),
                 )
             )
-        rules.likely_exploited(d, group)
+        rules.elevated_exploitation_probability(d, group)
         found.append(d)
     return found
 
@@ -749,7 +756,7 @@ def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) ->
             alerts=group,
         )
         rules.past_due(d, [(f"{ghsa(a)} is ", severity(a), when(a["created_at"])) for a in group])
-        rules.likely_exploited(d, group)
+        rules.elevated_exploitation_probability(d, group)
         found.append(d)
     return found
 
