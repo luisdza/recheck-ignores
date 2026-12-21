@@ -1,6 +1,17 @@
-# recheck-ignores
+# Recheck Ignores
 
-Ignored a vulnerability? Recheck the reason, not just the expiry date.
+Yesterday’s security exceptions deserve today’s scrutiny.
+
+Automatically reassess dismissed and deferred security findings when risk signals change, alongside your existing GitHub security scanners.
+
+## Quick start (5 minutes)
+
+1. Copy [the report-only workflow](examples/security-recheck-report-only.yml) into `.github/workflows/security-recheck.yml` in the repository you want to check.
+2. Commit it to the default branch. Open **Actions**, select **Security recheck (report only)**, and click **Run workflow**.
+3. Open the completed run and read its job summary. Check the coverage line and **Needs another look**.
+4. To enable review issues and daily scheduled runs, replace the workflow with [the issue-sync example](examples/security-recheck.yml).
+
+The first workflow only requests repository read permissions. The second additionally requires `issues: write`. See [the installation guide](https://luisdza.github.io/recheck-ignores/guides/#add-recheck-to-a-repository) for tokens and troubleshooting.
 
 Every security exception rests on a reason: "only used by the tests", "no fix exists", "the WAF
 blocks it". Most tools ask for another look when an exception gets old. recheck asks whether its
@@ -232,12 +243,7 @@ the workflow runs in. Do not run it in a public repository against a private one
 
 ## Releasing
 
-Callers use a tag. After a change is merged, note it in [CHANGELOG.md](CHANGELOG.md), then move
-the major tag:
-
-```bash
-git tag -f v1 && git push -f origin v1     # or create v1.1.0 and v1 for a release
-```
+Each release gets a permanent semantic version tag, such as `v1.0.0`. The compatible `v1` tag moves to the latest stable release. After CI passes on the merged commit, prepare release notes in [CHANGELOG.md](CHANGELOG.md) and publish the versioned GitHub release. Move `v1` only after verifying the release. Callers may pin the exact version or commit for reproducibility. See [the release guide](https://luisdza.github.io/recheck-ignores/guides/#release-a-new-version).
 
 `.github/workflows/action.yml` runs the action against this repository on every push, report only,
 so a broken `action.yml` fails here first.
@@ -299,13 +305,13 @@ it.
 - **Auto-dismissed alerts are grouped by ecosystem and scope, not by rule.** GitHub's API does not
   say which auto-triage rule dismissed an alert, so two rules for the same ecosystem and scope share
   one decision.
-- **Only the last 20 comments and reviews of a PR are read.** A reason or `@dependabot` command
-  older than that is missed; the decision says so when it happens.
+- **Comment history has a query budget.** Closed, unmerged PRs with truncated comments or reviews are read in full, up to 50 PRs per run. Remaining truncated evidence is marked and cannot establish `no_reason`.
 - **Without the SBOM, a held-back update that was later installed by hand still counts as held back.**
 - **Open code scanning alerts count only if they have a security severity.**
 - **`dev-only` trusts the scope GitHub gives each alert.** For a held-back update with no alert
   it falls back to Dependabot's `(deps-dev)` or `(deps)` title prefix; with neither, it is unknown.
 
-## License
+## Security and licence
 
+Report security vulnerabilities privately using the [security policy](SECURITY.md).
 MIT. See [LICENSE](LICENSE).

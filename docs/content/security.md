@@ -25,8 +25,9 @@ recheck reads security findings, which can be private, and writes them to a log,
 issues, which can be public. It refuses to write a private repository's findings anywhere public,
 and refuses when it cannot tell. Text from GitHub, such as a comment, is escaped before it enters an
 issue, so it cannot mention people, add links or forge recheck's markers. Only comments from trusted
-people can become a decision's reason or a Dependabot directive. Two gaps found while writing these
-docs are not yet fixed, and are listed below.
+people can supply a decision's rationale. A possible closure command can also flag a pull request
+for review when the timing suggests Dependabot acted on it. Incomplete comment history cannot
+establish that a reason is absent.
 
 ## Tokens
 
@@ -116,13 +117,16 @@ A comment counts as a decision's reason or as a `@dependabot` directive only if:
 1. its author is not a bot; and
 2. GitHub reports their association with the repository as `OWNER`, `MEMBER` or `COLLABORATOR`.
 
-There is one exception, and one limit:
+There are two exceptions, and one limit:
 
 - **The person who closed the pull request:** their own comments count as the reason, whatever
   association GitHub reports. GitHub only lets people with triage access close a pull request, so
   the closer is trusted. This matters because a member whose organisation membership is private
   shows as `CONTRIBUTOR` or `NONE` to the workflow's token. The design decision is
   [the closer's own reason is trusted](@/design/08-closer-reason-trusted.md).
+- **Possible Dependabot closure commands:** a non-bot ignore or close command within an hour before
+  a Dependabot closure can flag a held-back update for review. Timing does not prove the author had
+  write access, so their untrusted rationale is excluded.
 - **Only the decider's words** become the reason. A trusted comment by someone else does not. A
   closer whose account was deleted is never matched against other logins.
 
@@ -138,24 +142,11 @@ Saved pulls from before GitHub's association was recorded fall back to trusting 
 | Notify people through an issue | No | `@` is escaped |
 | Hide a flagged decision by closing or editing its issue | No | The next run finds no open issue for the decision, and opens a new one |
 | Hold back an update silently, as an organisation member with no write access | Partly | A `MEMBER` comment `@dependabot ignore` counts as trusted, so recheck reports it as a decision. Dependabot itself requires write access. Accepted: it can only add a decision, never hide one |
-| Make a recorded reason disappear by commenting on a closed pull request | **Yes** | See [Gaps not yet fixed](#gaps-not-yet-fixed) |
+| Make a recorded reason disappear by commenting on a closed pull request | Possible if retrieval remains incomplete | See [Gaps not yet fixed](#gaps-not-yet-fixed) |
 
 ## Gaps not yet fixed
 
-These two were found while writing these docs, by running the code. Neither is fixed yet.
-
-1. **A private member's `@dependabot ignore` is invisible.** Dependabot closes the pull request
-   itself after this command. If the commenter's organisation membership is private, the
-   workflow's token sees them as `CONTRIBUTOR`, so the command is not trusted, and the pull request
-   is not a decision at all. The update is held back with no issue. Tracked in
-   [issue #41](https://github.com/luisdza/recheck-ignores/issues/41).
-2. **Comments can push the reason out of view.** Only the last 20 comments of a pull request are
-   read. On a public repository, anyone can add 20 comments to a closed Dependabot pull request.
-   The decider's reason is then not read, so the decision gets `no_reason`, which is news, and
-   recheck posts a comment on its issue. Locking the conversation on closed Dependabot pull
-   requests prevents it. Tracked in [issue #42](https://github.com/luisdza/recheck-ignores/issues/42).
-
-Both are on the [limits page](@/limits.md#not-built), with options.
+Two previously reported gaps have been mitigated. When a non-bot ignore or close command precedes a Dependabot closure by at most one hour, recheck reports a possible held-back decision. Timing is only a review signal; it does not grant trust to the author's rationale. If comments are incomplete after a bounded follow-up read, recheck does not assert `no_reason` merely because the comment was not fetched. See the [limits page](@/limits.md#not-built).
 
 ## Findings so far
 
@@ -167,8 +158,8 @@ Both are on the [limits page](@/limits.md#not-built), with options.
 | The destination guard asked only with the read token | Fixed in pull request #4: it also asks with the issues token |
 | The closer's reason was dropped when their organisation membership was private | Fixed in pull request #5: the closer exception |
 | `MEMBER` and `COLLABORATOR` are trusted, though Dependabot requires write access | Accepted, with the reason above |
-| A private member's `@dependabot ignore` is invisible | Not fixed: [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). See [Gaps not yet fixed](#gaps-not-yet-fixed) |
-| Comments can push the reason out of view | Not fixed: [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). See [Gaps not yet fixed](#gaps-not-yet-fixed) |
+| A private member's `@dependabot ignore` is invisible | Mitigated: [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). See [Gaps not yet fixed](#gaps-not-yet-fixed) |
+| Comments can push the reason out of view | Mitigated: [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). See [Gaps not yet fixed](#gaps-not-yet-fixed) |
 | The documentation site served raw repository files, such as `recheck/analyse.py` | Fixed in pull request #39: the site is published from a workflow. It takes effect on the first deploy |
 | The documentation site loaded Mermaid from another site | Fixed in pull request #39: a copy is served from the site |
 | A pull request's code runs during the documentation build | Accepted: the build has a read-only token and no secrets, and uploads nothing for pull requests |

@@ -29,7 +29,9 @@ ends with what was checked: **Verified** means the steps were followed and the r
 
 ## Add recheck to a repository
 
-This guide sets up a daily run that keeps issues in the same repository.
+Start with the [report-only workflow](https://github.com/luisdza/recheck-ignores/blob/main/examples/security-recheck-report-only.yml). Copy it into `.github/workflows/security-recheck.yml`, commit it, and run it from the Actions tab. Read the job summary and check coverage before enabling writes. The report-only workflow needs `contents`, `pull-requests`, `vulnerability-alerts` and `security-events` at read access. Issue sync adds `issues: write`.
+
+The following steps set up a daily run that keeps issues in the same repository.
 
 1. Copy
    [`examples/security-recheck.yml`](https://github.com/luisdza/recheck-ignores/blob/main/examples/security-recheck.yml)
@@ -187,11 +189,11 @@ for the GitHub CLI.
 ## Release a new version
 
 This guide is for the maintainer of recheck-ignores. Callers pin the major tag `v1`, so a release
-moves it.
+moves it after publishing a permanent semantic version tag.
 
 1. Merge the change into `main`, with CI passing. Expected result: the Tests, Lint and Action
    workflows pass on `main`.
-2. Move `v1` to the new `main`, as an annotated tag:
+2. Choose a new semantic version (for example, `v1.0.0` for the first stable release), prepare release notes and publish a GitHub release for the tested commit. Never move the version tag. Then move `v1` to that same commit, as an annotated tag:
 
    ```bash
    git fetch origin --tags --force

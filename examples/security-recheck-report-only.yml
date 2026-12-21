@@ -1,0 +1,19 @@
+name: Security recheck (report only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  vulnerability-alerts: read
+  security-events: read
+
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: luisdza/recheck-ignores@v1
+        with:
+          open-issues: "false"

@@ -12,7 +12,7 @@ import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -48,6 +48,7 @@ MAVEN_COORDINATES = 2  # group and artifact, the last two purl path segments
 
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 SEVERITIES = ("critical", "high", "medium", "low")
+DEPENDABOT_ACTS_WITHIN = timedelta(hours=1)  # how soon Dependabot closes a PR on a command
 COMMENTS_FETCHED = 20  # github_pull.PRS_QUERY reads the last 20 comments of each pull request
 
 # Map Dependabot branch names, PURL types, and SPDX prefixes to Dependabot alert ecosystems.
@@ -427,6 +428,31 @@ def _is_trusted_human(comment: Json, pr: Json) -> bool:
     return bool(author) and not pr.get("closedByBot") and author == pr.get("closedBy")
 
 
+def _closes_it(line: str) -> bool:
+    """Whether a comment line is a command after which Dependabot closes the pull request."""
+    return bool(DEPENDABOT_IGNORE.match(line) or DEPENDABOT_CLOSE.match(line))
+
+
+def _acted_on(comment: Json, pr: Json) -> bool:
+    """Whether Dependabot closed the PR soon after this comment's ignore or close command.
+
+    Timing is evidence of a possible held-back update, even if the token sees the author
+    as CONTRIBUTOR. It does not establish the author's permissions or trust their rationale.
+    """
+    closed, said = ts(pr.get("closedAt")), ts(comment.get("createdAt"))
+    return (
+        not _is_bot_comment(comment)
+        and bool(pr.get("closedByBot"))
+        and str(pr.get("closedBy") or "").removesuffix("[bot]") == "dependabot"
+        and pr.get("state") == "CLOSED"
+        and not pr.get("mergedAt")
+        and closed is not None
+        and said is not None
+        and timedelta(0) <= closed - said <= DEPENDABOT_ACTS_WITHIN
+        and any(_closes_it(line) for line in (comment.get("body") or "").splitlines())
+    )
+
+
 def _sorted_comments(pr: Json) -> list[Json]:
     oldest = datetime.min.replace(tzinfo=timezone.utc)
     return sorted(pr.get("comments") or [], key=lambda c: ts(c.get("createdAt")) or oldest)
@@ -444,18 +470,27 @@ def _unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json) -> No
         ignores.pop("this", None)
 
 
+def _directive_lines(comment: Json, pr: Json) -> list[str]:
+    """Accept all trusted commands, or only possible closure commands from other authors."""
+    lines = (comment.get("body") or "").splitlines()
+    if _is_trusted_human(comment, pr):
+        return lines
+    if _acted_on(comment, pr):
+        return [line for line in lines if _closes_it(line)]
+    return []
+
+
 def dependabot_directive(pr: Json) -> tuple[Json | None, str | None, Json | None]:
     """Return (active_ignore_comment, ignore_line, close_comment) from trusted human comments.
 
     Ignores are tracked per target (`this`, or a dependency named in a grouped PR), so an
-    `@dependabot unignore` of one dependency leaves the others ignored.
+    `@dependabot unignore` of one dependency leaves the others ignored. An ignore or close
+    command that Dependabot acted on counts whoever gave it: see _acted_on.
     """
     ignores: dict[str, tuple[Json, str]] = {}
     close_cmd: Json | None = None
     for c in _sorted_comments(pr):
-        if not _is_trusted_human(c, pr):
-            continue
-        for line in (c.get("body") or "").splitlines():
+        for line in _directive_lines(c, pr):
             if m := DEPENDABOT_IGNORE.match(line):
                 target = m.group(1).lower()
                 ignores.pop(target, None)  # re-insert so the latest ignore is last
@@ -927,7 +962,8 @@ def held_back_decision(
     )
     if command is not None:
         reason += " (Dependabot told to ignore it, so no newer pull request will come)"
-    if _evidence_truncated(p):
+    truncated = _evidence_truncated(p)
+    if truncated:
         reason += " (closure comment evidence may be truncated; verify on GitHub)"
 
     subjects = [f"{h.name} held at {h.have or h.old}, not {h.new}" for h in entries]
@@ -948,7 +984,8 @@ def held_back_decision(
             ),
         ],
     )
-    rules.no_reason(d, rationale, "closed")
+    if not truncated:
+        rules.no_reason(d, rationale, "closed")
     rules.review_due(d)
     if command is not None:
         d.triggers.append(

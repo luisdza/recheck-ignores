@@ -217,9 +217,7 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 
 - **Example 3's two resolutions** on the [worked examples](@/examples.md) page: no test covers
   them, but the docs build checks their generated output on every pull request.
-- **The two known gaps**, [issue #41](https://github.com/luisdza/recheck-ignores/issues/41) and
-  [issue #42](https://github.com/luisdza/recheck-ignores/issues/42): they are faults, not
-  behaviours, so a test will come with each fix.
+
 
 ## Check your understanding
 

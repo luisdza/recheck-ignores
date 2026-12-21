@@ -28,7 +28,7 @@ questions are decisions not yet made; each lists its options and what would sett
 
 | Limit | Why it exists |
 |---|---|
-| Only the last 20 comments and the last 20 reviews of each pull request are read. | Each pull request costs more of GitHub's query budget for every comment read. When there are more, the reason says `closure comment evidence may be truncated`. |
+| The initial query reads 20 comments and reviews, with full follow-up reads for up to 50 closed, unmerged PRs. | Remaining incomplete histories are marked and do not establish `no_reason`. |
 | Auto-dismissed alerts are grouped by ecosystem and scope, not by rule. | GitHub's API does not say which rule dismissed an alert. See [decision 10](@/design/10-auto-dismissed-grouping.md). |
 | `dev-only` on a held-back update without alerts relies on Dependabot's title prefix, `(deps-dev)` or `(deps)`. | GitHub's pull request data has no dependency scope. |
 | `evidence_stale` rarely fires in a live run. | GitHub generates the SBOM when asked, and the other sources are pulled moments before the check. |
@@ -45,45 +45,16 @@ questions are decisions not yet made; each lists its options and what would sett
 | A trigger for known exploitation, such as the CISA Known Exploited Vulnerabilities catalogue | Not yet decided. EPSS is a forecast; a known-exploitation list is evidence. |
 | An evidence check for each shared control, such as a test that the firewall rule exists | Not yet decided. Today, expiry is the only limit. See [decision 5](@/design/05-shared-assumptions-json-with-expiry.md). |
 | Machine-readable output, such as `--json` | Not yet decided. |
-| A fix for a private member's `@dependabot ignore` being invisible | Not yet decided. See [gap 1](#gap-1-a-private-member-s-dependabot-ignore) and [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). |
-| A fix for comments pushing the reason out of view | Not yet decided. See [gap 2](#gap-2-comments-push-the-reason-out-of-view) and [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). |
+| A fix for a private member's `@dependabot ignore` being invisible | Mitigated. See [gap 1](#gap-1-a-private-member-s-dependabot-ignore) and [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). |
+| A fix for comments pushing the reason out of view | Mitigated. See [gap 2](#gap-2-comments-push-the-reason-out-of-view) and [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). |
 
 ### Gap 1: a private member's @dependabot ignore
 
-**What happens:** Dependabot closes the pull request itself after `@dependabot ignore`. If the
-commenter's organisation membership is private, the workflow's token sees them as `CONTRIBUTOR`.
-The command is not trusted, the pull request was not closed by a person, so it is not a decision.
-The update is held back, and no issue opens.
-
-**Options:**
-
-1. Trust a command that Dependabot acted on. If Dependabot closed the pull request after the
-   command, Dependabot accepted it, which shows the commenter had write access.
-2. Read organisation membership with a token that has permission to.
-3. Document the limit, and ask teams to make membership public or to close such pull requests by
-   hand with a reason.
-
-**What would decide it:** whether option 1 can be made reliable from the data already read: the
-close event's time and actor, and the command's time.
-
-**Tracked in:** [issue #41](https://github.com/luisdza/recheck-ignores/issues/41).
+A potential ignore or close command is counted when a non-bot comment precedes a Dependabot closure by at most one hour. Timing alone cannot establish authorship or permissions, so untrusted rationale is excluded. Commands outside the window can still be missed. See [issue #41](https://github.com/luisdza/recheck-ignores/issues/41).
 
 ### Gap 2: comments push the reason out of view
 
-**What happens:** on a public repository, anyone can add 20 comments to a closed Dependabot pull
-request. The decider's reason is then not among the 20 read. The decision gets `no_reason`, which
-is news, so recheck posts a comment on its issue.
-
-**Options:**
-
-1. When comments were cut off, do not add `no_reason`; say the evidence was cut off instead.
-2. Read the decider's own comments with a separate query.
-3. Document the limit, and ask teams to lock the conversation on closed Dependabot pull requests.
-
-**What would decide it:** whether a second query per held-back pull request costs too much of
-GitHub's query budget in a large repository.
-
-**Tracked in:** [issue #42](https://github.com/luisdza/recheck-ignores/issues/42).
+Closed, unmerged pull requests with truncated history receive follow-up reads, up to 50 per run. If the history remains incomplete, recheck marks the gap without claiming the reason is absent. See [issue #42](https://github.com/luisdza/recheck-ignores/issues/42).
 
 ## Open questions
 

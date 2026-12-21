@@ -4,7 +4,9 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
-Nothing yet.
+- Prepare the first stable Marketplace release with report-only onboarding and a security policy.
+- Recognise possible private-member ignore commands followed closely by a Dependabot closure.
+- Read truncated closed PR comment histories within a bounded budget and avoid claiming a missing reason when evidence is incomplete.
 
 ## 2026-12-21: `v1` at `5abf071`
 

@@ -302,21 +302,71 @@ def _partitioned_prs(base_q: str, oldest: str | None, total: int) -> list[Json]:
     return sorted(dedup.values(), key=lambda p: p["number"])
 
 
+MAX_FULL_READS = 50  # pull requests whose cut-off comments are read in full, per run
+
+
+def _rest_comment(c: Json, when_key: str) -> Json:
+    """A REST comment or review, in the shape PRS_QUERY gives."""
+    user = c.get("user") or {}
+    return {
+        "author": user.get("login"),
+        "authorIsBot": user.get("type") == "Bot",
+        "authorAssociation": c.get("author_association"),
+        "createdAt": c.get(when_key),
+        "body": c.get("body") or "",
+    }
+
+
+def complete_comments(repo: str, prs: list[Json]) -> None:
+    """Read in full the comments and reviews of closed, unmerged PRs that PRS_QUERY cut off.
+
+    PRS_QUERY reads the last 20 of each, so 20 comments added after a decider's reason would
+    hide it. A PR still cut off after this (past MAX_FULL_READS, or a refused read) keeps its
+    counts, and the analysis says its evidence may be truncated.
+    """
+    cut_off = [
+        p
+        for p in prs
+        if p.get("state") == "CLOSED"
+        and not p.get("mergedAt")
+        and (
+            p.get("commentCount", 0) > len(p.get("comments") or [])
+            or p.get("reviewCount", 0) > len(p.get("reviews") or [])
+        )
+    ]
+    for p in cut_off[:MAX_FULL_READS]:
+        n = p["number"]
+        comments = api_list(f"repos/{repo}/issues/{n}/comments?per_page=100")
+        reviews = api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+        if isinstance(comments, list):
+            p["comments"] = [_rest_comment(c, "created_at") for c in comments]
+            p["commentCount"] = len(comments)
+        if isinstance(reviews, list):
+            p["reviews"] = [_rest_comment(r, "submitted_at") for r in reviews]
+            p["reviewCount"] = len(reviews)
+
+
 def dependabot_prs(repo: str) -> list[Json] | Unavailable:
     """Every pull request Dependabot opened in the repository, open or closed.
 
     Search stops at 1000 results, so a repository with SEARCH_SPLIT_THRESHOLD or more
     Dependabot PRs is read in created: date windows. GraphQL errors and windows that cannot be
-    split further make the source unavailable rather than silently incomplete.
+    split further make the source unavailable rather than silently incomplete. Closed PRs
+    whose comments were cut off are then read in full: see complete_comments.
     """
     base_q = f"repo:{repo} is:pr author:app/dependabot sort:created-asc"
     try:
         total, oldest = _search_count(base_q)
+        if not total:
+            return []
         if total < SEARCH_SPLIT_THRESHOLD:
-            return _fetch_search_window(base_q) if total else []
-        return _partitioned_prs(base_q, oldest, total)
+            prs = _fetch_search_window(base_q)
+        else:
+            prs = _partitioned_prs(base_q, oldest, total)
     except SearchUnavailableError as exc:
         return {"unavailable": str(exc)}
+    complete_comments(repo, prs)
+    return prs
 
 
 def visibility(meta: Json) -> str:

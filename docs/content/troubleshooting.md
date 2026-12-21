@@ -50,7 +50,7 @@ recheck does imperfectly.
 | What you see | Cause | Fix |
 |---|---|---|
 | `closed without a comment` on a held-back update whose closer did comment | The caller runs a version from before 2026-12-21, and the closer's organisation membership is private. | Move the pin: see [Pin the action with a lock file](@/guides.md#pin-the-action-with-a-lock-file). |
-| The same, with a current version | More than 20 comments were added after the closer's reason, so it was not read. A known gap: [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). | Lock the conversation on closed Dependabot pull requests. |
+| The same, with a current version | The comment history may be incomplete even after a bounded follow-up read. See [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). | Lock the conversation on closed Dependabot pull requests. |
 | `assumption_unverifiable` with `not a known assumption (known: ...)` | The name is misspelt, or it is a shared assumption the file does not define. | Use a name from the list the message gives, or define it in `.github/recheck-assumptions.json`. |
 | `assumption_unverifiable` with `defined wrongly in .github/recheck-assumptions.json: ...` | The definition breaks a rule, such as a missing `expires`. The message says which. | Correct the definition. The rules are in [Shared assumptions](@/assumptions.md#shared-assumptions). |
 | `evidence_unavailable` with `... could not be read (...)` | The source the assumption needs was unavailable in this run. | Fix that source, as in the report table above. |
@@ -64,7 +64,7 @@ recheck does imperfectly.
 | An issue did not close, and its source was read | The decision is still flagged for another reason. | Read the issue's **Why review?** section, or the report's **Needs another look** list. |
 | A comment on every issue, every day | The caller runs a version from before 2026-12-21, which commented whenever a day count changed. | Move the pin: see [Pin the action with a lock file](@/guides.md#pin-the-action-with-a-lock-file). |
 | An issue closed with `Duplicate of #N. Closing.` | Two runs overlapped and each opened an issue for the same decision. recheck keeps the oldest. | Nothing is lost. Keep the example's `concurrency:` block so runs do not overlap. |
-| A held-back update has no issue, though someone commented `@dependabot ignore` | The commenter's organisation membership is private, so the command is not trusted, and Dependabot closed the pull request. A known gap: [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). | Close such pull requests by hand, with a comment saying why, instead of with `@dependabot ignore`. |
+| A held-back update has no issue, though someone commented `@dependabot ignore` | The commenter may have private membership and the command may not be close enough in time to the Dependabot closure. See [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). | Close such pull requests by hand, with a comment saying why, instead of with `@dependabot ignore`. |
 
 ## The action does not run the version you expect
 
