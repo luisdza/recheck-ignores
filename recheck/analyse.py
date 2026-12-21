@@ -362,7 +362,8 @@ def _lookup_installed(installed: dict[str, str], ecosystem: str, name: str) -> s
         for k, val in installed.items()
         if ":" in k
         and k.split(":", 1)[0] in ECOSYSTEM_ALIASES
-        and norm_pkg(k.split(":", 1)[0], k.split(":", 1)[1]) == norm
+        and norm_pkg(k.split(":", 1)[0], k.split(":", 1)[1])
+        == norm_pkg(k.split(":", 1)[0], name)
     ]
     return matches[0] if len(matches) == 1 else None
 
