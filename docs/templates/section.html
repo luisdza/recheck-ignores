@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ section.title }} | {{ config.title }}{% endblock title %}
+{% block content %}
+<h1>{{ section.title }}</h1>
+{{ section.content | safe }}
+<footer class="page">
+  {% if section.pages | length > 0 %}{% set first = section.pages | first %}
+  <p class="next">Next: <a href="{{ first.permalink }}">{{ first.title }}</a></p>
+  {% endif %}
+  <p><a href="{{ config.extra.edit_url }}{{ section.relative_path }}">Edit this page on GitHub</a></p>
+</footer>
+{% endblock content %}

@@ -88,10 +88,10 @@ The same information as a list:
 
 | Rule | What it means in practice |
 |---|---|
-| Dependency-light | The action uses the Python standard library and the GitHub CLI, `gh`, and nothing else. |
+| Dependency-light | The action uses the Python standard library and the GitHub CLI, `gh`, and nothing else. See [decision 1](@/design/01-standard-library-and-gh.md). |
 | GitHub-native | Everything is read from, and written to, GitHub: alerts, pull request comments, issues and files in the repository. |
 | Evidence-source agnostic | Each assumption is tested through one small interface, so a new kind of evidence can be added without changing the rest. |
-| A person decides | recheck flags; it never dismisses, reopens, fixes or merges anything. |
+| A person decides | recheck flags; it never dismisses, reopens, fixes or merges anything. See [decision 2](@/design/02-issues-only.md). |
 
 ## Reading paths
 
@@ -102,10 +102,14 @@ Pick the path that matches your question, and read its pages in order.
 | What does it do? | This page, then the [glossary](@/glossary.md)'s first table, then [Architecture](@/architecture.md) | About 15 minutes |
 | How do I set it up? | The README's [Use it in a repository](https://github.com/luisdza/recheck-ignores#use-it-in-a-repository) section | About 10 minutes |
 | How do I change the code? | [Architecture](@/architecture.md), then the [glossary](@/glossary.md) | About 30 minutes |
-| Do I understand it? | The **Check your understanding** questions at the end of each page | About 10 minutes a page |
+| How does it decide what to flag? | [Decisions and triggers](@/decisions-and-triggers.md), then [Assumptions and states](@/assumptions.md), then [Worked examples](@/examples.md) | About 40 minutes |
+| What happens to the issues? | [The issue lifecycle](@/issue-lifecycle.md) | About 15 minutes |
+| Can I trust it with private data? | [Security model](@/security.md) | About 15 minutes |
+| Why is it built this way, and what is missing? | [Design decisions](@/design/_index.md), then [Limits and open questions](@/limits.md) | About 30 minutes |
+| Do I understand it? | [Test your understanding](@/self-test.md), and the **Check your understanding** questions at the end of each page | About 30 minutes |
 
-> **Note:** More pages are planned: decisions and triggers, assumptions and states, the issue lifecycle,
-> security, design decisions, worked examples, and limits and open questions. They are listed in
+> **Note:** More pages are planned: how-to guides and troubleshooting, a map from each behaviour to
+> the test that proves it, and checks that keep the docs in step with the code. They are listed in
 > [issue #38](https://github.com/luisdza/recheck-ignores/issues/38).
 
 ## Check your understanding
@@ -142,3 +146,4 @@ Pick the path that matches your question, and read its pages in order.
 
 - [Glossary](@/glossary.md)
 - [Architecture](@/architecture.md)
+- [Test your understanding](@/self-test.md)

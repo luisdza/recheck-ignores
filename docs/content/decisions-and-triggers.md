@@ -1,0 +1,366 @@
++++
+title = "Decisions and triggers"
+weight = 21
+
+[extra]
+group = "How it works"
++++
+
+## On this page
+
+- The six kinds of [decision](@/glossary.md#decision), and the rules that find each one.
+- When a closed Dependabot pull request counts as a held-back decision, and when that hold ends.
+- Every [trigger](@/glossary.md#trigger): when it fires, an example of its text, and how to
+  clear it.
+
+## Before you read
+
+- The [glossary](@/glossary.md), for decision, trigger, [source](@/glossary.md#source) and
+  [held back](@/glossary.md#held-back).
+- [Architecture](@/architecture.md), for where the analysis sits in a run.
+
+## Summary
+
+recheck finds six kinds of decision: a dismissed alert, a group of auto-dismissed alerts, a
+package with open alerts, a held-back update, a code scanning alert, and a secret scanning alert.
+Each kind has a fixed ID format, so the same decision has the same ID on every run. A decision
+with at least one trigger needs another look and gets an issue; a decision with none is only
+listed in the report. There are 15 triggers. Each one names a fact that can be checked, such as
+an age, a newer version or a contradicted assumption.
+
+## The six kinds of decision
+
+| Kind | ID format | Source | Decided by |
+|---|---|---|---|
+| Dismissed alert | `dependabot-alert-12` | Dependabot alerts | The person who dismissed it |
+| Auto-dismissed alerts | `dependabot-auto-dismissed-npm-development` | Dependabot alerts | `auto-triage rule` |
+| Open alerts for a package | `dependabot-package-npm-tar` | Dependabot alerts | Nobody |
+| Held-back update | `dependabot-pr-10` | Dependabot pull requests | The person who closed it, or who told Dependabot to ignore it |
+| Code scanning alert | `code-scanning-20` | Code scanning alerts | The person who dismissed it, or nobody if it is open |
+| Secret scanning alert | `secret-scanning-30` | Secret scanning alerts | The person who closed it, or nobody if it is open |
+
+A decision that nobody made is [untriaged](@/glossary.md#kind). Every other decision is
+risk accepted.
+
+### How a Dependabot alert becomes a decision
+
+This diagram shows what each state of a Dependabot alert becomes.
+
+```mermaid
+flowchart TD
+  alert([A Dependabot alert])
+  state{Its state?}
+  alert --> state
+  state -- dismissed --> one[One decision for this alert]
+  state -- auto_dismissed --> group[One decision per ecosystem and dependency scope]
+  state -- open --> package[One decision per package, with all its open alerts]
+  state -- fixed --> none[Not a decision]
+```
+
+The same information as a list:
+
+1. A dismissed alert is one decision, by the person who dismissed it.
+2. Auto-dismissed alerts are grouped into one decision per ecosystem and dependency scope.
+3. Open alerts are grouped into one decision per package.
+4. A fixed alert is not a decision.
+
+### Dismissed alert
+
+- **Found when:** a Dependabot alert's state is `dismissed`.
+- **Reason:** `dismissed as <reason>: <comment>`, or `no comment` in place of the comment.
+- **Triggers it can have:** `no_reason`, `review_due`, `new_advisory`,
+  `elevated_exploitation_probability`, and the assumption triggers.
+- **In the code:** `dismissed_dependabot_alerts` in `recheck/analyse.py`.
+
+### Auto-dismissed alerts
+
+- **Found when:** a Dependabot auto-triage rule dismissed the alert (state `auto_dismissed`).
+- **Grouping:** one decision per ecosystem and dependency scope, such as npm and development.
+  GitHub does not say which rule dismissed an alert, and rules filter mainly on these two things.
+  The design decision is [grouped by ecosystem and scope](@/design/10-auto-dismissed-grouping.md).
+- **Triggers it can have:** `auto_dismissed_severe` and `elevated_exploitation_probability`. A rule
+  is a standing decision that is never made again, so it never gets `review_due`.
+- **In the code:** `auto_dismissed_dependabot_alerts` in `recheck/analyse.py`.
+
+### Open alerts for a package
+
+- **Found when:** a package has at least one open Dependabot alert.
+- **Reason:** what stands between the alerts and a fix. For example, `open; pull request #11 would
+  fix it`, or `open; no fixed version is published`.
+- **Triggers it can have:** `past_due` and `elevated_exploitation_probability`.
+- **In the code:** `open_dependabot_alerts` in `recheck/analyse.py`.
+
+### Held-back update
+
+- **Found when:** a Dependabot pull request was closed without merging, by a person or because of a
+  trusted `@dependabot` command, and nothing since shows the update was made. The full rules are in
+  [Held-back updates in full](#held-back-updates-in-full).
+- **Reason:** the decider's own last comment, with bare `@dependabot` commands removed. Without
+  one, it is the command, or `closed without a comment`.
+- **Triggers it can have:** `no_reason`, `review_due`, `dependabot_ignored`,
+  `group_details_unavailable`, `newer_version`, `new_advisory`, and the assumption triggers.
+- **In the code:** `held_back_updates` and `held_back_decision` in `recheck/analyse.py`.
+
+### Code scanning alert
+
+- **Found when:** the alert was dismissed, or it is open and has a security severity. An open alert
+  without a security severity, such as a code-quality rule, is not a decision.
+- **Triggers it can have:** for a dismissed alert, `no_reason` and `review_due`; for an open one,
+  `past_due`.
+- **In the code:** `code_scanning` in `recheck/analyse.py`.
+
+### Secret scanning alert
+
+- **Found when:** the alert is open; or it was closed for a reason other than `revoked`; or it was
+  marked `revoked` but GitHub's validity check says the secret still works.
+- **Not a decision:** an alert marked `revoked` that GitHub does not report as active.
+- **Triggers it can have:** for an open alert, `secret_open`, always. For a closed one,
+  `secret_active`, and, unless it was marked `revoked`, `no_reason` and `review_due`.
+- **In the code:** `secret_scanning` in `recheck/analyse.py`.
+
+## Held-back updates in full
+
+### Is a closed pull request a held-back decision?
+
+This diagram shows how one closed Dependabot pull request is judged.
+
+```mermaid
+flowchart TD
+  merged{Merged?}
+  person{Closed by a person?}
+  command{"Trusted @dependabot ignore or close?"}
+  newest[The newest for its package]
+  later{Proof a later one reached it?}
+  sbom{SBOM shows it installed?}
+  decision>Held-back decision]
+  none[Not a decision]
+  merged -- yes --> none
+  merged -- no --> person
+  person -- yes --> newest
+  person -- no --> command
+  command -- no --> none
+  command -- yes --> newest
+  newest --> later
+  later -- yes --> none
+  later -- no --> sbom
+  sbom -- yes --> none
+  sbom -- no --> decision
+```
+
+The same information as a list:
+
+1. A pull request that was merged is not a decision.
+2. A pull request closed by a person is held back. So is one closed by Dependabot, if a trusted
+   comment told Dependabot to ignore the update or to close the pull request.
+3. For each package, only the newest held-back pull request counts. An older one is superseded.
+4. The hold has ended if a later pull request was merged at or past the held version, or if a later
+   pull request updates from the held version, which shows it was installed.
+5. The hold has also ended if the [SBOM](@/glossary.md#sbom) shows the held version, or a later
+   one, installed.
+6. Otherwise, it is a held-back decision.
+
+### The details behind each step
+
+- **Who counts as "a person":** any closer that GitHub does not mark as a bot, including a deleted
+  account. A deleted account is recorded as `a deleted account`.
+- **Trusted comments:** a comment counts if its author is not a bot and GitHub reports their
+  association as `OWNER`, `MEMBER` or `COLLABORATOR`. The [security model](@/security.md) explains
+  this, and the one exception for the person who closed the pull request.
+- **Directives:** `@dependabot ignore` is tracked for each target, so `@dependabot unignore lodash`
+  ends only the ignore on lodash. `@dependabot unignore` alone, or with `*`, ends them all.
+  `@dependabot reopen` cancels an earlier `@dependabot close`.
+- **Packages are matched by ecosystem, directory and name,** so `lodash` in `/` and `lodash` in
+  `/web` are different packages.
+- **Grouped pull requests** update several packages. recheck reads each package from the
+  `Updates x from a to b` lines in the body, and skips lines inside code fences and `<details>`
+  blocks, which quote release notes. One grouped pull request is one decision. It stays a decision
+  until every package in it is no longer held back.
+- **Versions that cannot be compared,** such as commit SHAs or `1.0.Final`, must match exactly to
+  end a hold. The order in which pull requests arrive proves nothing: after
+  `@dependabot ignore this major version`, Dependabot goes on to propose lower versions. The
+  design decision is [a hold ends only on proof](@/design/07-hold-ends-on-proof.md).
+- **Only the last 20 comments** of each pull request are read. When there are more, the reason
+  ends with `(closure comment evidence may be truncated; verify on GitHub)`.
+
+## Every trigger
+
+Each trigger below has the same five parts. The example texts are what the code produces for the
+sample data in `tests/sample.py`.
+
+### review_due
+
+- **Fires when:** someone recorded the decision more than `review-days` ago (default 90 days).
+  Untriaged decisions and auto-dismissed groups never get it this way. It also fires when a
+  [shared assumption](@/assumptions.md#shared-assumptions) the decision names has expired.
+- **Example:** `decided 120 days ago; decisions are rechecked every 90 days`
+- **To clear it:** record the decision again, such as by dismissing the alert again with a comment.
+  For an expired shared assumption, confirm it still holds and move its `expires` date.
+- **In the code:** `Rules.review_due` in `recheck/analyse.py`, and `check_shared` in
+  `recheck/assumptions.py`.
+
+### no_reason
+
+- **Fires when:** the decision was recorded without a comment.
+- **Example:** `dismissed without a comment`, or `closed without a comment`.
+- **To clear it:** record the decision again with a comment. For a held-back update, the person who
+  closed the pull request adds a comment saying why.
+- **In the code:** `Rules.no_reason` in `recheck/analyse.py`.
+
+### new_advisory
+
+- **Fires when:** an advisory for the same package and ecosystem arrived after the decision.
+- **Example:** `since then: GHSA-3 (medium)`
+- **To clear it:** fix the newer advisory, or record the decision again so that it is newer than
+  the advisory. Dismissing only the newer advisory does not clear it: a dismissed advisory still
+  counts.
+- **In the code:** `Rules.new_advisory` in `recheck/analyse.py`.
+
+### elevated_exploitation_probability
+
+- **Fires when:** an alert behind the decision has an [EPSS](@/glossary.md#epss) probability at or
+  above the `epss` setting (default 0.1, which is 10%).
+- **Example:** `GHSA-4: EPSS 42% chance of exploitation in 30 days`
+- **To clear it:** fix the alert. The trigger is based on the current EPSS score, so recording the
+  decision again does not clear it. It also clears if the score falls below the setting.
+- **In the code:** `Rules.elevated_exploitation_probability` in `recheck/analyse.py`.
+
+### past_due
+
+- **Fires when:** an alert nobody decided about has been open longer than its severity's limit:
+  critical 7 days, high 30, medium 90, low 180.
+- **Example:** `GHSA-4 is critical and open 20 days; the limit is 7`
+- **To clear it:** fix the alert, or dismiss it with a reason, which makes it a dismissed alert.
+- **In the code:** `Rules.past_due` in `recheck/analyse.py`.
+
+### auto_dismissed_severe
+
+- **Fires when:** an auto-triage rule dismissed at least one high or critical alert.
+- **Example:** `1 high or critical alert auto-dismissed, e.g. GHSA-9; confirm the rule still applies`
+- **To clear it:** fix the alert; or dismiss it yourself, with a reason, which makes it a dismissed
+  alert; or change the rule so that it does not dismiss high or critical alerts.
+- **In the code:** `auto_dismissed_dependabot_alerts` in `recheck/analyse.py`.
+
+### dependabot_ignored
+
+- **Fires when:** a trusted comment told Dependabot to ignore the update, and no later
+  `@dependabot unignore` ended it. Dependabot then proposes no newer pull request, so
+  `newer_version` can never fire for this package.
+- **Example:** `Dependabot was told to ignore future updates (@dependabot ignore this major version)`
+- **To clear it:** comment `@dependabot unignore` on the pull request. The trigger stays while the
+  ignore is in force, by design.
+- **In the code:** `held_back_decision` in `recheck/analyse.py`.
+
+### group_details_unavailable
+
+- **Fires when:** a held-back grouped pull request's body could not be read for every package,
+  such as when it says `with 3 updates` but only 2 `Updates` lines can be read.
+- **Example:** `some grouped update details could not be reliably assessed; review the pull request`
+- **To clear it:** review the pull request on GitHub. The trigger stays while the pull request is
+  closed and unmerged, because recheck cannot tell which packages it held back.
+- **In the code:** `held_back_decision` and `held_packages` in `recheck/analyse.py`.
+
+### newer_version
+
+- **Fires when:** Dependabot opened a pull request after the decision that offers the held version
+  or a later one. A version that cannot be compared, such as a commit SHA, counts as later.
+- **Example:** `Dependabot #11 proposes 6.1.0`
+- **To clear it:** close the newer pull request with a comment saying why, which makes it the
+  decision on record; or merge it, which ends the hold.
+- **In the code:** `held_back_decision` and `_proposes_newer` in `recheck/analyse.py`.
+
+### secret_open
+
+- **Fires when:** a secret scanning alert is open. Every open secret alert is flagged.
+- **Example:** `open 3 days; GitHub says it is active`
+- **To clear it:** revoke the secret and close the alert as `revoked`, or close it with a reason.
+- **In the code:** `secret_scanning` in `recheck/analyse.py`.
+
+### secret_active
+
+- **Fires when:** a closed secret alert's secret still works, according to GitHub's validity check.
+- **Example:** `closed without revoking, and GitHub says it still works`, or
+  `marked revoked, but GitHub says it still works`.
+- **To clear it:** revoke the secret, so that GitHub's check reports it as inactive.
+- **In the code:** `secret_scanning` in `recheck/analyse.py`.
+
+### assumption_contradicted
+
+- **Fires when:** the evidence shows that an assumption the reason names is false.
+- **Example:** `dev-only: lodash is a runtime dependency (GHSA-1)`
+- **To clear it:** fix the finding, or record the decision again with a reason that is true.
+- **In the code:** `check_one` in `recheck/assumptions.py`. The
+  [assumptions page](@/assumptions.md) has the rules for each assumption.
+
+### assumption_unverifiable
+
+- **Fires when:** a named assumption cannot be tested. It is not a known name, it is defined wrongly
+  in the shared-assumptions file, it does not apply to this kind of decision, or its evidence is
+  missing, such as an alert with no EPSS score.
+- **Example:** `dev-only: cannot be tested for a code scanning alert`
+- **To clear it:** name an assumption that applies, or correct its definition.
+- **In the code:** `check_one` and `check_shared` in `recheck/assumptions.py`.
+
+### evidence_unavailable
+
+- **Fires when:** the source an assumption needs could not be read in this run.
+- **Example:** `not-installed: the dependency graph (SBOM) could not be read (Dependency graph is not enabled)`
+- **To clear it:** give the read token access to that source, or turn the source on.
+- **In the code:** `_stale` in `recheck/assumptions.py`.
+
+### evidence_stale
+
+- **Fires when:** the evidence an assumption needs is older than `evidence-days` (default 7 days).
+- **Example:** `not-installed: the dependency graph (SBOM) is 12 days old; evidence older than 7 days is not trusted`
+- **To clear it:** run recheck again with fresh data, rather than a saved pull.
+- **In the code:** `_stale` in `recheck/assumptions.py`.
+
+## Check your understanding
+
+1. A closed Dependabot pull request was closed by Dependabot itself, with no comments. Is it a
+   held-back decision?
+
+    <details><summary>Answer</summary>
+
+    No. It was not closed by a person, and no trusted comment told Dependabot to ignore or close
+    it, so it was superseded rather than held back. See
+    [Is a closed pull request a held-back decision?](#is-a-closed-pull-request-a-held-back-decision)
+    and the `vite` pull request in `tests/sample.py`, which is not a decision in
+    [`test_finds_every_decision_and_only_decisions`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_analyse.py).
+
+    </details>
+
+2. An alert was dismissed with a good reason 10 days ago, and its EPSS score is now 25%. Which
+   trigger fires, and does dismissing it again clear it?
+
+    <details><summary>Answer</summary>
+
+    `elevated_exploitation_probability`, because 25% is at or above the default 10%. Dismissing it
+    again does not clear it, because the trigger reads the current score. See
+    [elevated_exploitation_probability](#elevated-exploitation-probability).
+
+    </details>
+
+3. A package was held back at 3.0.0. Later, a pull request to 1.5.0 is merged. Does the hold end?
+
+    <details><summary>Answer</summary>
+
+    No. A hold ends only when a later merged version is at or past the held one, and 1.5.0 is
+    lower than 3.0.0. See [The details behind each step](#the-details-behind-each-step) and
+    [`test_a_lower_unparseable_version_merged_later_does_not_end_the_hold`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_analyse.py).
+
+    </details>
+
+4. Why does an auto-dismissed group never get `review_due`?
+
+    <details><summary>Answer</summary>
+
+    An auto-triage rule is a standing decision that is never made again, so its age says nothing.
+    It is flagged only for what it dismissed. See [Auto-dismissed alerts](#auto-dismissed-alerts).
+
+    </details>
+
+## Related pages
+
+- [Assumptions and states](@/assumptions.md), for the assumption triggers.
+- [The issue lifecycle](@/issue-lifecycle.md), for what happens once a decision is flagged.
+- [Worked examples](@/examples.md), to see these rules applied.
