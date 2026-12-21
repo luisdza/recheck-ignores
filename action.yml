@@ -1,11 +1,10 @@
-name: Recheck ignored vulnerabilities
+name: Recheck Ignores
 description: >-
-  Pull a repository's Dependabot, code scanning and secret scanning data, find every decision
-  not to fix, and keep one issue open for each decision whose reason may no longer hold.
+  Reassess dismissed and deferred security findings when risk signals change.
 author: luisdza
 branding:
-  icon: shield
-  color: red
+  icon: refresh-cw
+  color: green
 
 inputs:
   repo:

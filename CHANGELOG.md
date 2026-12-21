@@ -6,6 +6,18 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 Nothing yet.
 
+## v1.0.0 — 2026-12-21
+
+First stable release of Recheck Ignores with a permanent version tag.
+
+- Reassess ignored and deferred Dependabot, code scanning and secret scanning findings.
+- Test named assumptions using current evidence, including expiry and shared assumptions.
+- Keep one review issue per flagged decision, with a history of meaningful changes.
+- Offer report-only onboarding, documented minimum permissions and a security policy.
+- Recognise possible private-member ignore commands followed closely by a Dependabot closure.
+- Read truncated closed PR comment histories within a bounded budget and avoid claiming a missing reason when evidence is incomplete.
+- Document the external integration fixture and generated review issue.
+
 ## 2026-12-21: `v1` at `5abf071`
 
 Pull requests #18, #19 and #20.

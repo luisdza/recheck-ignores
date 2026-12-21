@@ -3,6 +3,7 @@
 <p class="eyebrow">Documentation / Overview</p>
 <h1>{{ section.title }}</h1>
 <p class="lead">{{ config.description }}</p>
+<p class="quick-start"><a href="{{ get_url(path='@/guides.md') }}#add-recheck-to-a-repository">Get started in 5 minutes <span aria-hidden="true">→</span></a></p>
 {{ section.content | safe }}
 <footer class="page">
   {% if section.pages | length > 0 %}{% set next = section.pages | first %}

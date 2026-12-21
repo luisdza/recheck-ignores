@@ -117,7 +117,7 @@ A pull is one JSON object. `--save` writes it to a file, and `--load` reads it b
 | `pulled_at` | When it was read, in UTC |
 | `settings` | Whether the repository is private, its default branch, and its security settings |
 | `dependabot_alerts` | A list of alerts, or `{"unavailable": why}` |
-| `dependabot_prs` | A list of Dependabot pull requests, with their last 20 comments and reviews, or `{"unavailable": why}` |
+| `dependabot_prs` | A list of Dependabot pull requests, with their comments and reviews (initially the last 20, with a bounded follow-up read), or `{"unavailable": why}` |
 | `code_scanning_alerts` | A list of alerts, or `{"unavailable": why}` |
 | `secret_scanning_alerts` | A list of alerts, without the secret values, or `{"unavailable": why}` |
 | `sbom` | The SBOM, or `{"unavailable": why}` |

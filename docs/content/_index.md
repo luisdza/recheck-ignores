@@ -30,6 +30,16 @@ Every security exception rests on a reason, such as "only used by the tests", "n
 "the firewall blocks it". Most tools ask for another look when an exception reaches a fixed age.
 recheck asks whether the reason is still true, on every run, using data GitHub already has.
 
+### Generated review issue
+
+This issue was created by recheck in a public test repository from a synthetic security finding.
+It shows the decision, the assumption it could not verify, and a link to the original alert.
+
+[![GitHub review issue showing the synthetic finding, assumptions, review signals and history](images/integration-issue.webp)](https://github.com/luisdza/recheck-ignores-integration/issues/1)
+
+The [external report-only run](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50827949619)
+read four of five sources before issue creation was enabled.
+
 ### Example: an exception found to be wrong on day two
 
 ```text

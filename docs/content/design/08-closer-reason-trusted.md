@@ -42,9 +42,7 @@ both. That was fixed in pull request #5.
 ## Consequences
 
 - **Good:** private members' reasons are kept.
-- **Bad:** the exception covers reasons, not `@dependabot` commands. A private member's
-  `@dependabot ignore` is still not trusted. See
-  [Gaps not yet fixed](@/security.md#gaps-not-yet-fixed).
+- **Limit:** a possible ignore command close in time to a Dependabot closure is flagged for review. Timing does not prove who authorised the closure, so an untrusted author's rationale is still excluded. See [Gaps not yet fixed](@/security.md#gaps-not-yet-fixed).
 
 ## When to revisit
 

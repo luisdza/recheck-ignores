@@ -20,11 +20,12 @@ commit, by its hash or in a lock file. A change that would break callers needs a
 ## Context
 
 A composite action is used by its Git reference. Callers expect `v1` to keep working, and expect
-fixes without changing their workflow.
+fixes without changing their workflow. A permanent release tag lets callers select a specific version and gives Marketplace a stable release reference.
 
 ## Decision
 
-- One moving major tag, `v1`.
+- One moving major tag, `v1`, for compatible stable releases.
+- Each stable release also gets a permanent semantic version tag (`v1.0.0`, `v1.1.0`, and so on).
 - Every move of `v1` is dated in `CHANGELOG.md`, with the commit it points at.
 - A breaking change gets `v2`.
 

@@ -74,6 +74,29 @@ def test_error_message_reads_graphql_errors_given_as_strings_or_objects():
     assert github_pull.error_message("gh: plain failure") == "gh: plain failure"
 
 
+def test_truncated_closed_pr_history_is_recovered(monkeypatch):
+    p: github_pull.Json = {
+        "number": 10,
+        "state": "CLOSED",
+        "commentCount": 21,
+        "comments": [],
+        "reviews": [],
+    }
+    comment = {
+        "user": {"login": "carol", "type": "User"},
+        "author_association": "MEMBER",
+        "created_at": "2026-01-02T00:00:00Z",
+        "body": "Breaks the build.",
+    }
+    monkeypatch.setattr(
+        github_pull, "api_list", lambda endpoint: [comment] if "/comments?" in endpoint else []
+    )
+    github_pull.complete_comments("owner/site", [p])
+    assert p["commentCount"] == 1
+    assert p["comments"][0]["body"] == "Breaks the build."
+    assert p["comments"][0]["author"] == "carol"
+
+
 def search_page(nodes):
     return {
         "data": {

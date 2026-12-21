@@ -179,8 +179,7 @@ The same information as a list:
   end a hold. The order in which pull requests arrive proves nothing: after
   `@dependabot ignore this major version`, Dependabot goes on to propose lower versions. The
   design decision is [a hold ends only on proof](@/design/07-hold-ends-on-proof.md).
-- **Only the last 20 comments** of each pull request are read. When there are more, the reason
-  ends with `(closure comment evidence may be truncated; verify on GitHub)`.
+- **Comment history:** the initial query reads the last 20 comments and reviews. Up to 50 closed, unmerged pull requests with incomplete history are then read in full. If history remains incomplete, the reason includes `(closure comment evidence may be truncated; verify on GitHub)` and missing rationale does not trigger `no_reason`.
 
 ## Every trigger
 

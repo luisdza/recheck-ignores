@@ -379,6 +379,34 @@ def test_a_maintainers_ignore_command_is_flagged_because_no_newer_update_will_co
     assert "dependabot_ignored" in flagged(d)["dependabot-pr-61"]
 
 
+def test_private_members_ignore_near_bot_closure_is_flagged():
+    d = data()
+    p = pr(61, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-01-01T00:00:00Z")
+    p.update(closedAt="2026-01-02T00:00:00Z", closedBy="dependabot", closedByBot=True)
+    p["comments"] = [
+        trusted(
+            "carol",
+            "@dependabot ignore this major version",
+            "2026-01-02T00:00:00Z",
+            association="CONTRIBUTOR",
+        )
+    ]
+    d["dependabot_prs"] = [p]
+    assert "dependabot_ignored" in flagged(d)["dependabot-pr-61"]
+    p["comments"][0]["createdAt"] = "2026-01-02T02:00:00Z"
+    assert "dependabot-pr-61" not in flagged(d)
+
+
+def test_truncated_comments_do_not_prove_no_reason():
+    d = data()
+    p = d["dependabot_prs"][0]
+    p["comments"] = [trusted("mallory", "+1", association="NONE")] * 20
+    p["commentCount"] = 21
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-10")
+    assert "truncated" in found.reason
+    assert "no_reason" not in {t for t, _ in found.triggers}
+
+
 def test_an_open_secret_is_always_flagged():
     d = data()
     d["secret_scanning_alerts"].append(
