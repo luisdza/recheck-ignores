@@ -1,16 +1,19 @@
 """Keep one GitHub issue per decision that needs another look.
 
-New finding: open an issue. Its triggers change: retitle it and comment. It is no longer
-flagged (fixed, or decided again): comment and close it. Issues from a source that could
-not be read this run are left alone, so a missing permission never closes anything.
+New finding: open an issue. Its details change: edit it, and comment only if that is news,
+not ages or EPSS scores drifting. It is no longer flagged (fixed, or decided again): comment
+and close it. Issues from a source that could not be read this run are left alone, so a
+missing permission never closes anything. Duplicates from overlapping runs are closed.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import subprocess
+from collections import defaultdict
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -20,6 +23,10 @@ if TYPE_CHECKING:
 
 LABEL = "security-recheck"
 MARKER = re.compile(r"<!-- recheck: (\S+) (\S+) -->")
+STATE = re.compile(r"<!-- recheck-state: ([0-9a-f]+) -->")
+# Trigger text that changes from run to run without anything having happened: ages in days
+# and EPSS scores. A change in these alone refreshes an issue without notifying anyone.
+VOLATILE = re.compile(r"\b\d+ days\b|\bEPSS \d+%")
 
 ISSUE_LIST_LIMIT = 1000  # the most `gh issue list` returns; past it, page through the API
 
@@ -77,6 +84,7 @@ def body(d: Decision, repo: str) -> str:
     return "\n".join(
         [
             f"<!-- recheck: {repo} {d.id} -->",
+            f"<!-- recheck-state: {state(d)} -->",
             f"**{subject}** in `{repo}`",
             "",
             "### Decision or status",
@@ -97,6 +105,23 @@ def body(d: Decision, repo: str) -> str:
             "This issue closes after a later run finds no triggers, if the source is available.",
         ]
     )
+
+
+def state(d: Decision) -> str:
+    """A fingerprint of what a person would want to hear about: not ages or EPSS drift."""
+    triggers = sorted((t, VOLATILE.sub("#", why)) for t, why in d.triggers)
+    facts = [d.subject, d.url, d.decided_by or "", f"{d.decided_at:%Y-%m-%d}", d.reason, triggers]
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:16]
+
+
+def worth_a_comment(issue: Issue, d: Decision) -> bool:
+    """Whether a change to the issue is news, rather than ages ticking over.
+
+    A new title (subject or trigger names) is news. So is a new fingerprint; an issue from
+    before fingerprints has none, and is judged by its title alone.
+    """
+    m = STATE.search(issue.get("body") or "")
+    return issue.get("title") != title(d) or (m is not None and m.group(1) != state(d))
 
 
 def safe_markdown(text: str) -> str:
@@ -201,14 +226,14 @@ def sync(
             "A security decision whose reason may no longer hold",
         ]
     )
-    listed = paginated_open_issues(gh, issues_repo)
-    existing: dict[str, Issue] = {}
-    for issue in listed:
-        ex_id = valid_issue_marker(issue, repo)
-        if ex_id:
-            existing[ex_id] = issue
-
-    done: dict[str, list[str]] = {"opened": [], "updated": [], "closed": []}
+    done: dict[str, list[str]] = {
+        "opened": [],
+        "updated": [],
+        "commented": [],
+        "closed": [],
+        "duplicates": [],
+    }
+    existing = one_issue_each(gh, repo, issues_repo, done["duplicates"])
     for ex_id, d in sorted(flagged.items()):
         current = existing.get(ex_id)
         if current is None:
@@ -228,7 +253,14 @@ def sync(
             )
             done["opened"].append(ex_id)
         elif current["title"] != title(d) or current.get("body") != body(d, repo):
+            # A comment, which notifies, is kept for real news; an edit notifies no one, so ages
+            # and EPSS scores stay current without noise. The comment goes first: the edit
+            # stores the new fingerprint, so if the comment fails, the next run tries again.
             n = str(current["number"])
+            if worth_a_comment(current, d):
+                news = "The review details changed.\n\n" + body(d, repo)
+                gh(["issue", "comment", n, "-R", issues_repo, "--body", news])
+                done["commented"].append(ex_id)
             gh(
                 [
                     "issue",
@@ -242,35 +274,43 @@ def sync(
                     body(d, repo),
                 ]
             )
-            gh(
-                [
-                    "issue",
-                    "comment",
-                    n,
-                    "-R",
-                    issues_repo,
-                    "--body",
-                    "The review details changed.\n\n" + body(d, repo),
-                ]
-            )
             done["updated"].append(ex_id)
 
     for ex_id, issue in sorted(existing.items()):
         if ex_id in flagged or source_from_id(ex_id) not in loaded_sources:
             continue
-        gh(
-            [
-                "issue",
-                "close",
-                str(issue["number"]),
-                "-R",
-                issues_repo,
-                "--comment",
-                "Nothing is flagged any more: it was fixed, or decided again recently. Closing.",
-            ]
+        close(
+            gh,
+            issues_repo,
+            issue,
+            "Nothing is flagged any more: it was fixed, or decided again recently. Closing.",
         )
         done["closed"].append(ex_id)
     return done
+
+
+def one_issue_each(gh: Gh, repo: str, issues_repo: str, closed: list[str]) -> dict[str, Issue]:
+    """The open issue for each of the repository's decisions, closing any duplicates.
+
+    The oldest is kept. Others come from overlapping runs, and are safe to close whatever the
+    decision's state, since the one kept carries it on.
+    """
+    matching: defaultdict[str, list[Issue]] = defaultdict(list)
+    for issue in paginated_open_issues(gh, issues_repo):
+        if ex_id := valid_issue_marker(issue, repo):
+            matching[ex_id].append(issue)
+    kept = {}
+    for ex_id, found in sorted(matching.items()):
+        kept[ex_id], *extra = sorted(found, key=lambda i: int(i["number"]))
+        for issue in extra:
+            close(gh, issues_repo, issue, f"Duplicate of #{kept[ex_id]['number']}. Closing.")
+            closed.append(f"{ex_id} #{issue['number']}")
+    return kept
+
+
+def close(gh: Gh, issues_repo: str, issue: Issue, why: str) -> None:
+    """Close one issue with a comment saying why."""
+    gh(["issue", "close", str(issue["number"]), "-R", issues_repo, "--comment", why])
 
 
 PREFIXES = {

@@ -58,7 +58,7 @@ def test_private_source_cannot_be_sent_to_public_issue_repo(monkeypatch):
         "owner/public": (0, '{"private": false, "visibility": "public"}'),
     }
     monkeypatch.setattr(
-        github_pull, "gh", lambda *args: visibilities[args[-1].rsplit("repos/", 1)[-1]]
+        github_pull, "gh", lambda *args, **_: visibilities[args[-1].rsplit("repos/", 1)[-1]]
     )
     error = github_pull.check_issue_destination("owner/private", "owner/public")
     assert error is not None
@@ -113,3 +113,19 @@ def test_a_graphql_error_makes_the_search_unavailable(monkeypatch):
         github_pull, "gh", lambda *_: (0, json.dumps({"errors": [{"message": "timeout"}]}))
     )
     assert github_pull.dependabot_prs("owner/site") == {"unavailable": "timeout"}
+
+
+ISSUES_TOKEN = "issues-token"  # noqa: S105 - a placeholder, not a secret
+
+
+def test_the_issue_destination_is_checked_with_the_issues_token_too(monkeypatch):
+    # The read token sees only the private source; the issues token sees the private tracker.
+    def fake_gh(*args, token=None):
+        repo = args[-1].rsplit("repos/", 1)[-1]
+        if repo == "owner/source" or (repo == "owner/tracker" and token == ISSUES_TOKEN):
+            return 0, '{"private": true, "visibility": "private"}'
+        return 1, '{"message": "Not Found"}'
+
+    monkeypatch.setattr(github_pull, "gh", fake_gh)
+    monkeypatch.setenv("ISSUES_TOKEN", ISSUES_TOKEN)
+    assert github_pull.check_issue_destination("owner/source", "owner/tracker") is None
