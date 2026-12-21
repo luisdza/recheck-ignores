@@ -21,6 +21,7 @@ import json
 import math
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -135,12 +136,12 @@ def report(data: Json, decisions: list[Decision]) -> str:
             "",
             "### Every decision not to fix",
             "",
-            "| Decision | What | Decided by | Since | Recorded reason |",
-            "|---|---|---|---|---|",
+            "| Decision | What | Decided by | Since | State | Recorded reason |",
+            "|---|---|---|---|---|---|",
         ]
         lines += [
             f"| {d.id} | {d.subject} | {d.decided_by or '*nobody*'} | {d.decided_at:%Y-%m-%d} | "
-            f"{d.reason.replace('|', '/').replace(chr(10), ' ')} |"
+            f"{d.state} | {d.reason.replace('|', '/').replace(chr(10), ' ')} |"
             for d in decisions
         ]
     return "\n".join(lines) + "\n"
@@ -166,6 +167,12 @@ def main() -> None:
         help="EPSS probability that counts as likely exploitation (default: %(default)s)",
     )
     ap.add_argument(
+        "--evidence-days",
+        type=positive_int,
+        default=Policy.evidence_days,
+        help="evidence older than this cannot support an assumption (default: %(default)s)",
+    )
+    ap.add_argument(
         "--open-issues", action="store_true", help="open, update and close issues with gh"
     )
     ap.add_argument(
@@ -189,7 +196,8 @@ def main() -> None:
 
     if refusal := publication_error(data):  # before anything about the findings is printed
         raise SystemExit(refusal)
-    decisions = analyse(data, Policy(review_days=args.review_days, epss=args.epss))
+    policy = Policy(review_days=args.review_days, epss=args.epss, evidence_days=args.evidence_days)
+    decisions = analyse(data, policy, checked_at=datetime.now(timezone.utc))
     text = report(data, decisions)
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

@@ -32,6 +32,9 @@ inputs:
   epss:
     description: EPSS probability (0-1) that counts as likely exploitation.
     default: "0.1"
+  evidence-days:
+    description: Evidence older than this many days cannot support a decision's assumptions.
+    default: "7"
 
 runs:
   using: composite
@@ -42,6 +45,7 @@ runs:
       run: |
         python=$(command -v python3 || command -v python)
         args=("$RECHECK_REPO" --review-days "$RECHECK_REVIEW_DAYS" --epss "$RECHECK_EPSS"
+              --evidence-days "$RECHECK_EVIDENCE_DAYS"
               --issues-repo "$RECHECK_ISSUES_REPO")
         if [ "$RECHECK_OPEN_ISSUES" = "true" ]; then args+=(--open-issues); fi
         "$python" "$GITHUB_ACTION_PATH/recheck/recheck.py" "${args[@]}"
@@ -51,5 +55,6 @@ runs:
         RECHECK_OPEN_ISSUES: ${{ inputs.open-issues }}
         RECHECK_REVIEW_DAYS: ${{ inputs.review-days }}
         RECHECK_EPSS: ${{ inputs.epss }}
+        RECHECK_EVIDENCE_DAYS: ${{ inputs.evidence-days }}
         GH_TOKEN: ${{ inputs.read-token }}
         ISSUES_TOKEN: ${{ inputs.issues-token }}
