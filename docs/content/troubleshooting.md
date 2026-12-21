@@ -42,6 +42,8 @@ recheck does imperfectly.
 |---|---|---|
 | A source shows as `unavailable (Resource not accessible by integration)` | The token may not read that source. The run's own token never reads secret scanning alerts. | For secret scanning, pass a fine-grained `read-token`. For other sources, check the workflow's `permissions:` block. |
 | A source shows as unavailable, and the message says it is not enabled | The feature is turned off in the repository's settings. | Turn on code scanning, or the dependency graph, under **Settings**, **Code security**. |
+| Code scanning is unavailable with `no analysis found` on a new repository | GitHub has not processed a code scanning analysis yet. | Wait for a scan to finish, then run recheck again. The first external integration run had three available sources; after a synthetic analysis was processed it had four. |
+| A newly added dependency has no Dependabot alerts yet | GitHub may still be updating the dependency graph or processing advisories. | Check **Security and quality**, wait for graph processing and rerun report-only mode. |
 | `**Coverage: N of 5 sources checked.**` with N below 5 | At least one source was unavailable. Results cover only the others. | Read the coverage table: each unavailable source says why. |
 | `` `.github/recheck-assumptions.json` could not be read (...) `` | The token could not read the file. A missing file is not an error: its assumptions are reported as not known instead. | Give the read token read access to Contents. |
 
