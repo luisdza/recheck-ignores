@@ -4,10 +4,12 @@ Pulls Dependabot alerts and pull requests, code scanning and secret scanning ale
 dependency graph from one repository with the GitHub CLI, finds each decision not to fix,
 and flags those whose reason may no longer hold. A person decides what to do about them.
 
-    python recheck.py OWNER/REPO                        # print the report
-    python recheck.py OWNER/REPO --save .data           # also keep what was pulled
-    python recheck.py --load .data/OWNER__REPO.json     # analyse a saved pull again
-    python recheck.py OWNER/REPO --open-issues          # what the workflow runs
+    python .github/recheck/recheck.py OWNER/REPO                     # print the report
+    python .github/recheck/recheck.py OWNER/REPO --save .data        # also keep what was pulled
+    python .github/recheck/recheck.py --load .data/OWNER__REPO.json  # analyse a saved pull again
+    python .github/recheck/recheck.py OWNER/REPO --open-issues       # what the workflow runs
+
+Deployed from https://github.com/luisdza/recheck-ignores (dist/). Update it there, not here.
 """
 from __future__ import annotations
 
@@ -16,7 +18,10 @@ __version__ = "2.0.0"
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True   # keep __pycache__ out of a deployed .github folder
 
 import github_pull
 import issues

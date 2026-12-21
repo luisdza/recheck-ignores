@@ -34,7 +34,7 @@ jobs:
       # Reads with SECURITY_READ_TOKEN when it is set (another repository, or secret scanning),
       # else with this run's token. Issues are always written to this repository with this run's token.
       - name: Pull, analyse and sync issues
-        run: python recheck.py "$TARGET" --open-issues
+        run: python .github/recheck/recheck.py "$TARGET" --open-issues
         env:
           TARGET: ${{ inputs.repo || vars.TARGET_REPO || github.repository }}
           GH_TOKEN: ${{ secrets.SECURITY_READ_TOKEN || github.token }}

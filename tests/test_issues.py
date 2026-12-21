@@ -1,13 +1,9 @@
 """Issue syncing, with gh faked. Run: pytest -q"""
 import json
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).parent))
-import analyse  # noqa: E402
-import issues  # noqa: E402
-from sample import data  # noqa: E402
+import analyse
+import issues
+from sample import data
 
 ALL = {"dependabot_alerts", "dependabot_prs", "code_scanning_alerts", "secret_scanning_alerts", "sbom"}
 

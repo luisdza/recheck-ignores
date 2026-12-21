@@ -2,13 +2,10 @@
 import json
 import subprocess
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(Path(__file__).parent))
-import analyse  # noqa: E402
-from sample import data  # noqa: E402
+import analyse
+from conftest import SCRIPTS
+from sample import data
 
 
 def flagged(d=None, **policy):
@@ -72,7 +69,7 @@ def test_an_unavailable_source_is_skipped():
 def test_the_command_line_reports_a_saved_pull(tmp_path):
     saved = tmp_path / "owner__site.json"
     saved.write_text(json.dumps(data()), encoding="utf-8")
-    out = subprocess.run([sys.executable, str(ROOT / "recheck.py"), "--load", str(saved)],
+    out = subprocess.run([sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(saved)],
                          capture_output=True, text=True, check=True).stdout
     assert "### Needs another look (5 of 8 decisions)" in out
     assert "**[dependabot-pr-10](https://example.invalid/pull/10)** typescript held at 5.0.0, not 6.0.0" in out

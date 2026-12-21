@@ -1,9 +1,5 @@
 """Flattening the GraphQL pages of Dependabot pull requests. Run: pytest -q"""
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import github_pull  # noqa: E402
+import github_pull
 
 
 def node(number, state, actor=None):

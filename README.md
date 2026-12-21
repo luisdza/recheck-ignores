@@ -41,23 +41,41 @@ A source that is off, or that the token may not read, is reported as unavailable
 | `secret_active` | a secret was closed without revoking it, and GitHub's validity check says it still works |
 | `secret_open` | a secret scanning alert is open |
 
+## Deploy it into a repository
+
+Everything the target repository needs is in `dist/`, laid out as it goes there:
+
+```
+dist/.github/workflows/security-recheck.yml   the workflow
+dist/.github/recheck/                          the scripts it runs
+```
+
+Copy `dist/.github` into the root of the target repository (it merges with any `.github` folder
+already there), commit, and push. Nothing else in this repository is needed there.
+
+```bash
+cp -r dist/.github /path/to/target-repo/
+```
+
+To update a deployed copy, copy `dist/.github` again.
+
 ## Run it locally
 
 ```bash
 gh auth login
-python recheck.py OWNER/REPO                       # print the report
-python recheck.py OWNER/REPO --save .data          # also keep the pull
-python recheck.py --load .data/OWNER__REPO.json    # analyse a saved pull again
-python recheck.py OWNER/REPO --open-issues         # sync issues, as the workflow does
+python dist/.github/recheck/recheck.py OWNER/REPO                     # print the report
+python dist/.github/recheck/recheck.py OWNER/REPO --save .data        # also keep the pull
+python dist/.github/recheck/recheck.py --load .data/OWNER__REPO.json  # analyse a saved pull again
+python dist/.github/recheck/recheck.py OWNER/REPO --open-issues       # sync issues, as the workflow does
 ```
 
 **A saved pull describes a repository's open weaknesses.** `.data/` is git-ignored; keep it private.
 
 ## The GitHub Action
 
-`.github/workflows/recheck.yml` runs daily and on demand (Actions → Security recheck → Run workflow,
-optionally with another repository). It writes the report to the job summary, then keeps the issues,
-labelled `security-recheck`, in this repository up to date:
+Once deployed, `.github/workflows/security-recheck.yml` runs daily and on demand (Actions → Security
+recheck → Run workflow, optionally with another repository). It writes the report to the job summary,
+then keeps the issues, labelled `security-recheck`, in that repository up to date:
 
 - a new decision that needs another look opens an issue
 - when its triggers change, the title is updated and a comment explains why
@@ -86,7 +104,8 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The tests run the analysis and the issue sync on a synthetic pull, with `gh` faked.
+The tests run the scripts in `dist/` on a synthetic pull, with `gh` faked. This repository runs only
+the tests in CI; the recheck workflow runs where it is deployed.
 
 ## Limits
 
