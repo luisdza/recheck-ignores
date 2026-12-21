@@ -493,9 +493,16 @@ def sync(  # noqa: PLR0913, C901, PLR0912, PLR0915 - keep the bounded reconcilia
     listed = paginated_open_issues(gh, issues_repo)
     for issue in listed:
         if ex_id := valid_issue_marker(issue, repo, context):
-            matching[ex_id].append(issue)
-        else:
-            done["ambiguous"].append(str(issue["number"]))
+            # Legacy bot issues lack an immutable source identity and cohort. Migrate only
+            # when the current flagged decision independently reproduces their fingerprint.
+            live_decision = flagged.get(ex_id)
+            previous = STATE.search(issue.get("body") or "")
+            if management(issue) or (
+                live_decision and previous and previous.group(1) == state(live_decision)
+            ):
+                matching[ex_id].append(issue)
+                continue
+        done["ambiguous"].append(str(issue["number"]))
     blocked = {
         ex_id
         for issue in listed

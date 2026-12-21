@@ -666,3 +666,14 @@ def test_p0_untrusted_report_text_cannot_emit_commands_or_links():
     assert "![track]" not in text
     assert "@everyone" not in text
     assert "https://evil.invalid" not in text
+
+
+def test_p0_guard_precedes_local_export(monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/other")
+    monkeypatch.setattr(github_pull, "pull", lambda _: data())
+    destination = tmp_path / "unsafe-export"
+    monkeypatch.setattr(sys, "argv", ["recheck", "owner/site", "--save", str(destination)])
+    with pytest.raises(SystemExit, match="cross-repository"):
+        recheck.main()
+    assert not destination.exists()

@@ -121,7 +121,7 @@ as its own only when creator identity, repository identity and the reconciliatio
    `<!-- recheck: owner/site dependabot-alert-1 -->`.
 2. The title starts with that same ID in brackets, such as `[dependabot-alert-1] `.
 
-New records store the repository and writer IDs, alert cohort, observation time and body checksum. Legacy GitHub Actions bot issues can be migrated only in the same repository. Ambiguous authors, altered records and stale writes are reported and left alone. A 40-unit mutation budget bounds each run. Use the example concurrency group; simultaneous APIs are not atomic. The [security model](@/security.md) explains why.
+New records store the repository and writer IDs, alert cohort, observation time and body checksum. Legacy GitHub Actions bot issues can be migrated only in the same repository when the live flagged decision reproduces the existing fingerprint. Ambiguous authors, altered records and stale writes are reported and left alone. A 40-unit mutation budget bounds each run. Use the example concurrency group; simultaneous APIs are not atomic. The [security model](@/security.md) explains why.
 
 ## Renamed triggers
 

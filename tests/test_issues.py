@@ -262,7 +262,8 @@ def test_an_issue_from_before_fingerprints_comments_only_on_a_new_title():
         if "recheck-state" not in line and "recheck-management" not in line
     )
     done = sync([d], "owner/site", "owner/site", ALL, FakeGh([old]))
-    assert done["updated"] == ["dependabot-alert-2"]  # gains its fingerprint
+    assert done["updated"] == []  # an unverified legacy marker must not be adopted
+    assert done["ambiguous"] == ["1"]
     assert done["commented"] == []
 
 

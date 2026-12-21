@@ -1,6 +1,7 @@
 """Pulling from GitHub, with gh faked."""
 
 import json
+import subprocess
 import time
 
 import pytest
@@ -269,3 +270,11 @@ def test_p0_sbom_rejects_mismatched_fetch_url(monkeypatch, invalid):
     monkeypatch.setattr(sbom, "request", request)
     assert "unavailable" in sbom._collect("owner/site", "fixture-token")  # noqa: SLF001
     assert len(calls) == 1
+
+
+def test_p0_malformed_sbom_json_is_unavailable_without_leaking_body(monkeypatch):
+    monkeypatch.setattr(subprocess, "check_output", lambda *_, **__: "fixture-token")
+    monkeypatch.setattr(sbom, "request", lambda *_: (201, None, b"malformed-signed-url"))
+    assert sbom.collect("owner/site") == {
+        "unavailable": "SBOM request failed or report was malformed"
+    }
