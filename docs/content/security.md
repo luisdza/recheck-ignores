@@ -147,12 +147,13 @@ These two were found while writing these docs, by running the code. Neither is f
 1. **A private member's `@dependabot ignore` is invisible.** Dependabot closes the pull request
    itself after this command. If the commenter's organisation membership is private, the
    workflow's token sees them as `CONTRIBUTOR`, so the command is not trusted, and the pull request
-   is not a decision at all. The update is held back with no issue.
+   is not a decision at all. The update is held back with no issue. Tracked in
+   [issue #41](https://github.com/luisdza/recheck-ignores/issues/41).
 2. **Comments can push the reason out of view.** Only the last 20 comments of a pull request are
    read. On a public repository, anyone can add 20 comments to a closed Dependabot pull request.
    The decider's reason is then not read, so the decision gets `no_reason`, which is news, and
    recheck posts a comment on its issue. Locking the conversation on closed Dependabot pull
-   requests prevents it.
+   requests prevents it. Tracked in [issue #42](https://github.com/luisdza/recheck-ignores/issues/42).
 
 Both are on the [limits page](@/limits.md#not-built), with options.
 
@@ -166,8 +167,8 @@ Both are on the [limits page](@/limits.md#not-built), with options.
 | The destination guard asked only with the read token | Fixed in pull request #4: it also asks with the issues token |
 | The closer's reason was dropped when their organisation membership was private | Fixed in pull request #5: the closer exception |
 | `MEMBER` and `COLLABORATOR` are trusted, though Dependabot requires write access | Accepted, with the reason above |
-| A private member's `@dependabot ignore` is invisible | Not fixed. See [Gaps not yet fixed](#gaps-not-yet-fixed) |
-| Comments can push the reason out of view | Not fixed. See [Gaps not yet fixed](#gaps-not-yet-fixed) |
+| A private member's `@dependabot ignore` is invisible | Not fixed: [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). See [Gaps not yet fixed](#gaps-not-yet-fixed) |
+| Comments can push the reason out of view | Not fixed: [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). See [Gaps not yet fixed](#gaps-not-yet-fixed) |
 | The documentation site served raw repository files, such as `recheck/analyse.py` | Fixed in pull request #39: the site is published from a workflow. It takes effect on the first deploy |
 | The documentation site loaded Mermaid from another site | Fixed in pull request #39: a copy is served from the site |
 | A pull request's code runs during the documentation build | Accepted: the build has a read-only token and no secrets, and uploads nothing for pull requests |

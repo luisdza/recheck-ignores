@@ -45,8 +45,8 @@ questions are decisions not yet made; each lists its options and what would sett
 | A trigger for known exploitation, such as the CISA Known Exploited Vulnerabilities catalogue | Not yet decided. EPSS is a forecast; a known-exploitation list is evidence. |
 | An evidence check for each shared control, such as a test that the firewall rule exists | Not yet decided. Today, expiry is the only limit. See [decision 5](@/design/05-shared-assumptions-json-with-expiry.md). |
 | Machine-readable output, such as `--json` | Not yet decided. |
-| A fix for a private member's `@dependabot ignore` being invisible | Not yet decided. See [gap 1](#gap-1-a-private-member-s-dependabot-ignore). |
-| A fix for comments pushing the reason out of view | Not yet decided. See [gap 2](#gap-2-comments-push-the-reason-out-of-view). |
+| A fix for a private member's `@dependabot ignore` being invisible | Not yet decided. See [gap 1](#gap-1-a-private-member-s-dependabot-ignore) and [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). |
+| A fix for comments pushing the reason out of view | Not yet decided. See [gap 2](#gap-2-comments-push-the-reason-out-of-view) and [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). |
 
 ### Gap 1: a private member's @dependabot ignore
 
@@ -66,6 +66,8 @@ The update is held back, and no issue opens.
 **What would decide it:** whether option 1 can be made reliable from the data already read: the
 close event's time and actor, and the command's time.
 
+**Tracked in:** [issue #41](https://github.com/luisdza/recheck-ignores/issues/41).
+
 ### Gap 2: comments push the reason out of view
 
 **What happens:** on a public repository, anyone can add 20 comments to a closed Dependabot pull
@@ -80,6 +82,8 @@ is news, so recheck posts a comment on its issue.
 
 **What would decide it:** whether a second query per held-back pull request costs too much of
 GitHub's query budget in a large repository.
+
+**Tracked in:** [issue #42](https://github.com/luisdza/recheck-ignores/issues/42).
 
 ## Open questions
 
