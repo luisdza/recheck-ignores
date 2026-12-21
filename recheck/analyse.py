@@ -528,8 +528,7 @@ class Rules:
         if eco:
             candidates = self.advisories.get((eco, norm_pkg(eco, pkg)), [])
         else:
-            norm = norm_pkg("", pkg)
-            matching_keys = [k for k in self.advisories if norm_pkg(k[0], k[1]) == norm]
+            matching_keys = [k for k in self.advisories if k[1] == norm_pkg(k[0], pkg)]
             # Avoid cross-ecosystem collisions when legacy PR data lacks an ecosystem.
             candidates = self.advisories[matching_keys[0]] if len(matching_keys) == 1 else []
         newer = [
