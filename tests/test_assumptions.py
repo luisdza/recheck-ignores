@@ -6,7 +6,7 @@ import analyse
 import assumptions
 import issues
 import recheck
-from sample import alert, data, pr
+from sample import alert, data, graph, pr
 
 LODASH = "dependabot-alert-1"  # dismissed by alice on 2026-05-02, 30 days before the pull
 
@@ -93,7 +93,7 @@ def test_dev_only_on_a_held_back_update_is_judged_by_dependabots_title():
             ],
         )
     ]
-    assert decision(d, "dependabot-pr-20").state == "supported"
+    assert decision(d, "dependabot-pr-20").state == "unknown"
     d["dependabot_prs"][0]["title"] = "build(deps): bump vitest from 1.0.0 to 2.0.0"
     found = decision(d, "dependabot-pr-20")
     assert found.state == "contradicted"
@@ -103,8 +103,8 @@ def test_dev_only_on_a_held_back_update_is_judged_by_dependabots_title():
 def test_an_installed_package_contradicts_not_installed():
     d = data()
     lodash(d, "Removed. assumes: not-installed")
-    assert decision(d).state == "supported"
-    d["sbom"]["packages"].append({"name": "npm:lodash", "versionInfo": "4.17.0"})
+    assert decision(d).state == "unknown"
+    d["sbom"] = graph([*d["sbom"]["packages"], {"name": "npm:lodash", "versionInfo": "4.17.0"}])
     found = decision(d)
     assert found.state == "contradicted"
     assert ("assumption_contradicted", "not-installed: lodash 4.17.0 is installed") in (
@@ -140,9 +140,9 @@ def test_low_exploitation_is_tested_against_the_epss_threshold():
     d = data()
     a = lodash(d, "Unlikely to be attacked. assumes: low-exploitation")
     assert triggers(decision(d)) == {"assumption_unverifiable"}  # GitHub has no score
-    a["security_advisory"]["epss"] = {"percentage": 0.02}
+    a["security_advisory"]["epss"] = {"percentage": 0.02, "updated_at": d["pulled_at"]}
     assert decision(d).state == "supported"
-    a["security_advisory"]["epss"] = {"percentage": 0.3}
+    a["security_advisory"]["epss"] = {"percentage": 0.3, "updated_at": d["pulled_at"]}
     found = decision(d)
     assert found.state == "contradicted"
     assert "EPSS 30%" in found.triggers[-1][1]
@@ -154,7 +154,7 @@ def test_a_secret_that_still_works_contradicts_secret_inactive():
         "number": 9,
         "state": "resolved",
         "created_at": "2026-04-01T00:00:00Z",
-        "html_url": "https://example.invalid/security/secret-scanning/9",
+        "html_url": "https://github.com/owner/site/security/secret-scanning/9",
         "secret_type_display_name": "Test token",
         "resolution": "false_positive",
         "resolution_comment": "Already rotated. assumes: secret-inactive",
@@ -163,7 +163,7 @@ def test_a_secret_that_still_works_contradicts_secret_inactive():
         "validity": "inactive",
     }
     d["secret_scanning_alerts"] = [secret]
-    assert decision(d, "secret-scanning-9").state == "supported"
+    assert decision(d, "secret-scanning-9").state == "unknown"
     secret["validity"] = "active"
     found = decision(d, "secret-scanning-9")
     assert found.state == "contradicted"
@@ -227,7 +227,7 @@ def test_the_issue_shows_the_state_and_each_assumption():
     lodash(d, "assumes: dev-only, no-fix", scope="development")
     text = issues.body(decision(d), "owner/site")
     assert "- State: `contradicted`" in text
-    assert "- `dev-only`: supported, every alert for it is development-scoped" in text
+    assert "- `dev-only`: supported, every observed alert for it is development-scoped" in text
     assert "- `no-fix`: contradicted, GHSA-1 is fixed in 9.0.0" in text
 
 
@@ -241,9 +241,12 @@ def test_the_report_has_a_state_for_every_decision():
     d = data()
     lodash(d, "assumes: dev-only", scope="development")
     text = recheck.report(d, analyse.analyse(d))
-    assert "| Decision | What | Decided by | Since | State | Recorded reason |" in text
+    assert "| Decision | What | Decided by | Since | State | Review | Recorded reason |" in text
     assert "| dependabot-alert-1 | " in text
-    assert "| 2026-05-02 | supported | dismissed as not_used: assumes: dev-only |" in text
+    assert (
+        "| 2026-05-02 | supported | no current trigger | "
+        "dismissed as not\\_used: assumes: dev-only |" in text
+    )
 
 
 WAF = (
@@ -275,13 +278,11 @@ def two_behind_the_waf():
     return d
 
 
-def test_a_shared_assumption_holds_as_recorded_until_it_expires():
+def test_a_shared_assumption_is_attested_until_it_expires():
     found = decision(two_behind_the_waf())
-    assert found.state == "supported"
-    assert found.triggers == []
-    assert found.checks[0].evidence == (
-        "The WAF blocks /admin from the internet (recorded, owned by platform, until 2026-06-30)"
-    )
+    assert found.state == "unknown"
+    assert triggers(found) == {"assumption_unverifiable"}
+    assert "attested, owned by platform, until 2026-06-30; unverified" in found.checks[0].evidence
     assert found.shared_with == {"waf-blocks-admin": ["dependabot-alert-8"]}
 
 
@@ -289,7 +290,7 @@ def test_one_expired_control_flags_every_decision_resting_on_it_in_one_run():
     d = two_behind_the_waf()
     d["pulled_at"] = "2026-07-01T00:00:00+00:00"
     resting = [x for x in analyse.analyse(d) if x.id in {LODASH, "dependabot-alert-8"}]
-    assert [x.state for x in resting] == ["review_due", "review_due"]
+    assert [x.state for x in resting] == ["unknown", "unknown"]
     for x in resting:
         assert (
             "review_due",
@@ -370,3 +371,101 @@ def test_a_saved_pull_from_before_shared_assumptions_cannot_support_them():
     del d["shared_assumptions"]
     lodash(d, "assumes: waf-blocks-admin")
     assert triggers(decision(d)) == {"evidence_unavailable"}
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        ("development-scope", "supported"),
+        ("runtime-sibling", "contradicted"),
+        ("scope-gap", "unknown"),
+        ("malformed-declaration", "unknown"),
+        ("trailing-comma", "unknown"),
+        ("empty-graph", "unknown"),
+        ("wrong-repo-graph", "unknown"),
+        ("undated-graph", "unknown"),
+        ("absent-package", "unknown"),
+        ("installed-package", "contradicted"),
+        ("missing-patch-field", "unknown"),
+        ("explicit-null-patch", "supported"),
+        ("wrong-patch-package", "unknown"),
+        ("future-pull", "unknown"),
+        ("negative-epss", "unknown"),
+        ("out-of-range-epss", "unknown"),
+        ("undated-epss", "unknown"),
+        ("dated-low-epss", "supported"),
+        ("dated-high-epss", "contradicted"),
+        ("attested-control", "unknown"),
+        ("expired-control", "unknown"),
+        ("duplicate-control", "unknown"),
+        ("source-unavailable", "unknown"),
+    ],
+)
+def test_p0_labelled_assumption_oracle(scenario, expected):  # noqa: C901, PLR0912 - fixed explicit scenarios
+    d = data()
+    a = lodash(d, "assumes: dev-only", scope="development")
+    checked_at = analyse.when(d["pulled_at"])
+    if scenario in {"runtime-sibling", "scope-gap"}:
+        sibling = alert(99, "lodash", "open", d["pulled_at"])
+        sibling["dependency"]["scope"] = "runtime" if scenario == "runtime-sibling" else None
+        d["dependabot_alerts"].append(sibling)
+    if scenario in {"malformed-declaration", "trailing-comma"}:
+        a["dismissed_comment"] += ", !waf-test" if scenario == "malformed-declaration" else ","
+    if scenario in {
+        "empty-graph",
+        "wrong-repo-graph",
+        "undated-graph",
+        "absent-package",
+        "installed-package",
+        "source-unavailable",
+    }:
+        a["dismissed_comment"] = "assumes: not-installed"
+        if scenario == "empty-graph":
+            d["sbom"]["packages"] = []
+        elif scenario == "wrong-repo-graph":
+            d["sbom"]["name"] = "com.github.other/site"
+        elif scenario == "undated-graph":
+            d["sbom"].pop("creationInfo")
+        elif scenario == "installed-package":
+            d["sbom"] = graph([{"name": "npm:lodash", "versionInfo": "4.0.0"}])
+        elif scenario == "source-unavailable":
+            d["sbom"] = {"unavailable": "403"}
+    if scenario in {"missing-patch-field", "explicit-null-patch", "wrong-patch-package"}:
+        a["dismissed_comment"] = "assumes: no-fix"
+        if scenario == "missing-patch-field":
+            a["security_vulnerability"].pop("first_patched_version")
+        else:
+            a["security_vulnerability"]["first_patched_version"] = None
+            if scenario == "wrong-patch-package":
+                a["security_vulnerability"]["package"]["name"] = "other"
+    if scenario == "future-pull":
+        checked_at -= timedelta(seconds=1)
+    if scenario.endswith("epss"):
+        a["dismissed_comment"] = "assumes: low-exploitation"
+        score = {"negative-epss": -0.1, "out-of-range-epss": 1.1, "dated-high-epss": 0.5}.get(
+            scenario, 0.01
+        )
+        a["security_advisory"]["epss"] = {"percentage": score}
+        if scenario != "undated-epss":
+            a["security_advisory"]["epss"]["updated_at"] = d["pulled_at"]
+    if scenario.endswith("control"):
+        a["dismissed_comment"] = "assumes: waf-blocks-admin"
+        d = with_shared(d)
+        if scenario == "expired-control":
+            d["shared_assumptions"]["text"] = WAF.replace("2026-06-30", "2026-05-01")
+        if scenario == "duplicate-control":
+            d["shared_assumptions"]["text"] = WAF[:-1] + ', "waf-blocks-admin": {}}'
+    assert decision(d, checked_at=checked_at).state == expected
+
+
+def test_p0_malformed_graph_metadata_is_unknown():
+    d = data()
+    lodash(d, "assumes: not-installed")
+    d["sbom"]["creationInfo"] = "malformed"
+    assert decision(d).state == "unknown"
+
+
+def test_p0_punctuation_cannot_hide_a_malformed_assumption():
+    d = data()
+    lodash(d, "assumes: dev-only!unexpected", scope="development")
+    assert decision(d).state == "unknown"

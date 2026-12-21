@@ -36,14 +36,14 @@ questions are decisions not yet made; each lists its options and what would sett
 | `elevated_exploitation_probability` cannot be cleared by deciding again. | It is based on the current EPSS score. A person who has seen the score and accepted it is still flagged on every run. |
 | Dismissing a newer advisory does not clear `new_advisory` on an older decision. | A dismissed advisory still counts as one that arrived after the decision. Only fixing it, or deciding the older one again, clears it. |
 | More than 50 search windows makes Dependabot pull requests unavailable. | Each window is a query. A history so dense that 50 windows are not enough is reported as unavailable rather than read partly. |
-| A package installed without a manifest or lock file is not in the SBOM. | The SBOM is what GitHub's dependency graph found. `not-installed` is supported for such a package. |
+| A package installed without a manifest or lock file is not in the SBOM. | The SBOM is what GitHub's dependency graph found. `not-installed` remains unknown for such a package. |
 
 ## Not built
 
 | What | Status |
 |---|---|
 | A trigger for known exploitation, such as the CISA Known Exploited Vulnerabilities catalogue | Not yet decided. EPSS is a forecast; a known-exploitation list is evidence. |
-| An evidence check for each shared control, such as a test that the firewall rule exists | Not yet decided. Today, expiry is the only limit. See [decision 5](@/design/05-shared-assumptions-json-with-expiry.md). |
+| An evidence check for each shared control, such as a test that the firewall rule exists | Not yet decided. Today, the definition is an unverified attestation with an expiry. See [decision 5](@/design/05-shared-assumptions-json-with-expiry.md). |
 | Machine-readable output, such as `--json` | Not yet decided. |
 | A fix for a private member's `@dependabot ignore` being invisible | Mitigated. See [gap 1](#gap-1-a-private-member-s-dependabot-ignore) and [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). |
 | A fix for comments pushing the reason out of view | Mitigated. See [gap 2](#gap-2-comments-push-the-reason-out-of-view) and [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). |
@@ -74,8 +74,7 @@ something its assumptions did not name.
 
 ### Q2. Is an untested control "supported"?
 
-A shared assumption is supported until it expires, though nothing tests it. Is that the right
-word, or should there be a fifth state, such as `attested`?
+A shared assumption is unknown with an attested or expired description. Should a later schema expose a distinct `attested` state?
 
 - **Keep `supported`:** a person recorded it, with an owner and an expiry.
 - **Add `attested`:** a reader can tell "tested and true" from "recorded as true".
@@ -93,7 +92,7 @@ Other tools already remind people about open alerts. Should the `untriaged` inpu
 - **On for critical alerts only.**
 
 **What would decide it:** whether teams using recheck already have another reminder for open
-alerts. Note that turning it off closes the untriaged issues.
+alerts. Turning it off leaves existing reviews unresolved unless positive closure evidence exists.
 
 ### Q4. What would v2 break?
 
@@ -134,7 +133,7 @@ decides again knowing the score.
 
     <details><summary>Answer</summary>
 
-    `supported`, wrongly: the SBOM does not list it. See [Known limits](#known-limits).
+    `unknown`: graph absence cannot establish runtime absence. See [Known limits](#known-limits).
 
     </details>
 

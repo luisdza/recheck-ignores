@@ -72,7 +72,7 @@ because GitHub does not say which rule closed an alert.
 The result of testing one assumption for one decision: a status (supported, contradicted or
 unknown), the evidence found, and the trigger it adds, if any.
 
-- **Example:** `dev-only: supported, every alert for it is development-scoped`.
+- **Example:** `dev-only: supported, every observed alert for it is development-scoped`.
 - **Not to be confused with:** a CI check on a pull request.
 - **In the code:** `Check` and `check_one` in `recheck/assumptions.py`.
 
@@ -233,7 +233,7 @@ Issues carry the label `recheck: risk accepted` or `recheck: untriaged`.
 
 A change to a decision that is worth a notification: a new title, or a new
 [fingerprint](#fingerprint). News posts a comment on the issue. Any other change, such as an
-age going up by a day, edits the issue without notifying anyone.
+age going up by a day, leaves the issue unchanged.
 
 - **In the code:** `worth_a_comment` in `recheck/issues.py`.
 

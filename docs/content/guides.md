@@ -126,16 +126,16 @@ a firewall rule.
    where recheck reads it.
 3. Name it in a dismissal: `Behind the WAF. assumes: waf-blocks-admin`. Then run the workflow.
    Expected result: the report has a **Shared assumptions** table, with `waf-blocks-admin`, the
-   status `holds`, and the decisions resting on it.
+   status `attested (unverified)`, and the decisions resting on it.
 4. Before the `expires` date, confirm the control still holds, and move the date. Expected result:
-   on that date nothing is flagged. If the date passes first, every decision that names it gets
+   the recorded attestation still needs verification. If the date passes first, every decision that names it gets
    `review_due` in the same run, as [Example 2](@/examples.md#example-2-a-shared-control-expires)
    shows.
 
 **Verified:** by tests:
 [`test_assumptions_are_read_from_anywhere_in_the_reason`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_assumptions.py)
 and
-[`test_a_shared_assumption_holds_as_recorded_until_it_expires`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_assumptions.py).
+[`test_a_shared_assumption_is_attested_until_it_expires`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_assumptions.py).
 **Not verified:** on a live repository. Dismissing one alert this way on a test repository would
 verify it.
 
@@ -165,9 +165,7 @@ read token for those.
 4. Run the workflow. Expected result: secret scanning alerts are no longer listed as unavailable
    in the coverage table.
 
-To recheck a different repository, also set `repo`. If that repository is private, the workflow's
-repository must be private too: recheck refuses to report a private repository's findings in a
-public repository's logs. The [security model](@/security.md) explains why.
+Run the workflow in the repository being checked. Cross-repository workflow logs and issue publication are refused until audience equivalence can be verified. The [security model](@/security.md) explains why.
 
 **Not verified:** with a new token. Following these steps once on a test repository would verify
 them.

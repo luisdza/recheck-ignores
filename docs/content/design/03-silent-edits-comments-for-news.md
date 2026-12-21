@@ -14,8 +14,7 @@ weight = 3
 
 ## Summary
 
-recheck edits an issue without a comment when only details drift, such as an age growing by a day
-or an EPSS score moving. It posts a comment only for news, which it detects with a fingerprint
+Recheck leaves the issue unchanged when only ages or EPSS scores drift. The current report contains these observations. It posts a comment only for news, which it detects with a fingerprint
 that leaves those details out. An edit notifies nobody and a comment notifies every subscriber, so
 a notification means something happened.
 
@@ -31,7 +30,7 @@ every day, so subscribers learned to ignore them.
   decider, decision date, reason, and each trigger with its explanation, with numbers of days and
   EPSS percentages removed.
 - A new title or a new fingerprint is news: comment, then edit.
-- Anything else that differs: edit only.
+- Update reconciliation metadata and labels when required. Drift alone causes no issue write.
 - The comment goes before the edit, so a failed comment is retried on the next run.
 
 ## Alternatives considered
@@ -43,7 +42,7 @@ every day, so subscribers learned to ignore them.
 ## Consequences
 
 - **Good:** notifications are rare and meaningful.
-- **Good:** the issue's numbers stay current.
+- **Good:** the current report contains updated numbers.
 - **Bad:** the list of what counts as drift, numbers of days and EPSS percentages, must be kept up
   to date when trigger texts change.
 - **Bad:** an EPSS score rising from 12% to 80% is not news on its own, because the trigger was

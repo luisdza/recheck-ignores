@@ -22,7 +22,7 @@ group = "How it works"
 ## Summary
 
 recheck reads security findings, which can be private, and writes them to a log, a job summary and
-issues, which can be public. It refuses to write a private repository's findings anywhere public,
+issues, which can be public. It requires verified same-repository publication in GitHub Actions,
 and refuses when it cannot tell. Text from GitHub, such as a comment, is escaped before it enters an
 issue, so it cannot mention people, add links or forge recheck's markers. Only comments from trusted
 people can supply a decision's rationale. A possible closure command can also flag a pull request
@@ -75,10 +75,10 @@ The same information as a list:
 | Guard | Protects | What it does | In the code |
 |---|---|---|---|
 | Secret values removed | Every output | Drops the `secret` field from each secret scanning alert as soon as it is read. Saved pulls never contain it. | `pull` in `recheck/github_pull.py` |
-| Publication guard | The log and job summary | In GitHub Actions, refuses to report on a private repository unless the workflow's repository is private too, and refuses when it cannot tell. It runs before anything about the findings is printed. | `publication_error` in `recheck/recheck.py` |
-| Destination guard | The issues | Refuses to open issues for a private repository in a public one, and refuses when either visibility cannot be checked. | `check_issue_destination` in `recheck/github_pull.py` |
+| Publication guard | The log and job summary | In GitHub Actions, verifies source and workflow repository identity and visibility. Replay and exports are local-only. It runs before anything about the findings is printed. | `publication_error` in `recheck/recheck.py` |
+| Destination guard | The issues | Requires the same verified source and destination repository. | `check_issue_destination` in `recheck/github_pull.py` |
 | Escaping | The issues | Escapes text from GitHub before it enters an issue. See [Untrusted text](#untrusted-text). | `safe_markdown` in `recheck/issues.py` |
-| Marker check | The issues | Treats an issue as recheck's own only if it has the label, a marker for this repository, and a title that starts with the marker's ID. | `valid_issue_marker` in `recheck/issues.py` |
+| Marker check | The issues | Checks REST creator ID, repository ID, management record, body integrity and marker/title agreement. Ambiguous issues are left alone. | `valid_issue_marker` in `recheck/issues.py` |
 | Comment trust | Reasons and directives | Uses only comments from trusted people. See [Whose comments are trusted](#whose-comments-are-trusted). | `_is_trusted_human` and `_rationale` in `recheck/analyse.py` |
 | Unread sources | The issues | Never closes an issue whose source could not be read, so a lost permission closes nothing. | `sync` in `recheck/issues.py` |
 | No shell | The runner | Passes inputs through the environment, and runs `gh` with an argument list, never a shell string. | `action.yml`, `gh` and `run_gh` |
@@ -90,8 +90,9 @@ The same information as a list:
 
 A workflow run's log and job summary can be read by anyone who can see the workflow's repository.
 If recheck cannot tell whether that repository is private, a refusal costs one failed run, and a
-wrong guess could publish a private repository's findings. The run's event payload usually says,
-and otherwise recheck asks GitHub with either token.
+wrong guess could publish a private repository's findings. Repository identity comes from GitHub metadata and the workflow repository ID. Two private repositories may have different readers.
+
+The read and issues inputs may resolve to the same workflow token in one composite action. Separate token inputs do not provide process isolation. The async SBOM generation endpoint requires Contents read; temporary report downloads receive no GitHub token. Report-only generates a dependency graph report and performs no issue, label or alert mutation.
 
 ## Untrusted text
 
@@ -194,7 +195,7 @@ Two previously reported gaps have been mitigated. When a non-bot ignore or close
     <details><summary>Answer</summary>
 
     It stops before printing anything about the findings, with
-    `Refusing to report on private repository ...`. See
+    `Refusing cross-repository workflow publication`. See
     [Every guard](#every-guard) and
     [`test_a_private_repository_is_never_reported_in_a_public_workflow_run`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_analyse.py).
 

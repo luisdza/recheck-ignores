@@ -20,7 +20,7 @@ reason is still true, on every run, using what GitHub already knows.
 ```text
 Day 0  lodash alert dismissed: "Only used by the test suite. assumes: dev-only"
        The usual review is in 90 days.
-Day 1  dev-only: supported (every alert for lodash is development-scoped)
+Day 1  dev-only: supported (every observed alert for lodash is development-scoped)
 Day 2  lodash becomes a runtime dependency
        dev-only: contradicted, so an issue opens, 88 days before the review was due
 ```
@@ -94,7 +94,7 @@ original alert. The signals do not prove that the original decision was wrong.
 > [Review the alert](https://example.invalid/security/dependabot/2) and decide whether to fix it
 > or update the recorded decision.
 >
-> This issue closes after a later run finds no triggers, if the source is available.
+> This issue closes only with positive evidence of resolution or a fresh decision. Review remains open if evidence is insufficient.
 >
 > ### History
 >
@@ -108,7 +108,7 @@ original alert. The signals do not prove that the original decision was wrong.
 | Alerts auto-dismissed | `dependabot-auto-dismissed-ECOSYSTEM-SCOPE` | A Dependabot auto-triage rule dismissed them: one decision per ecosystem and dependency scope, since GitHub does not say which rule acted |
 | Alerts left open | `dependabot-package-ECOSYSTEM-NAME`, `code-scanning-n` | Open alerts: one decision per package, since one upgrade usually fixes them all |
 | Update held back | `dependabot-pr-n` | A person closed a Dependabot PR, or a maintainer told Dependabot to `ignore` or `close` it; no later merged update reached its version, and the SBOM shows the old version is still installed; grouped PRs are tracked as one decision |
-| Secret not revoked | `secret-scanning-n` | An open secret alert, one closed as anything but revoked, or one marked revoked that GitHub says still works |
+| Secret not revoked | `secret-scanning-n` | An open secret alert, one closed as anything but revoked, or one marked revoked whose validity is active or unknown |
 
 ## Name what a decision assumes
 
@@ -121,11 +121,11 @@ Only used by the test suite. assumes: dev-only
 
 | Assumption | Holds while | Can be named on |
 |---|---|---|
-| `dev-only` | every alert for the package is development-scoped; for a held-back update with no alert, Dependabot titles it `(deps-dev)` | Dependabot alerts and held-back updates |
-| `not-installed` | the SBOM does not list the package | Dependabot alerts and held-back updates |
-| `no-fix` | the advisory has no patched version | Dependabot alerts |
-| `low-exploitation` | every EPSS score is below `--epss` | Dependabot alerts |
-| `secret-inactive` | GitHub's validity check says the secret no longer works | secret scanning alerts |
+| `dev-only` | all observed alerts for the dismissed package are development-scoped, with no runtime or unknown-scope sibling; a PR title alone is insufficient | Dependabot alerts and held-back updates |
+| `not-installed` | a validated dependency graph can contradict absence; missing packages remain unknown | Dependabot alerts and held-back updates |
+| `no-fix` | the applicable, dated advisory explicitly records a null patched version | Dependabot alerts |
+| `low-exploitation` | every applicable EPSS score is valid, dated, fresh and below `--epss` | Dependabot alerts |
+| `secret-inactive` | GitHub provides a fresh, dated inactive validity observation | secret scanning alerts |
 
 Name several with commas: `assumes: dev-only, no-fix`. Dependabot alert comments are limited to
 280 characters, so the names are short.
@@ -143,8 +143,9 @@ Name several with commas: `assumes: dev-only, no-fix`. Dependabot alert comments
 }
 ```
 
-recheck cannot test a control, so each one needs an `expires` date: until then it counts as
-supported, as recorded; after it, every decision that names it is `review_due` in the same run.
+Shared controls are recorded attestations and remain `unknown` until independently tested.
+Before expiry they trigger `assumption_unverifiable`; after expiry each dependent decision
+gets `review_due`. Updating the date or description does not verify the control.
 The report lists each shared assumption with every decision resting on it, and each issue names
 the other decisions that share its assumption. A definition that is wrong, or a file that will not
 parse, is reported with the reason (and the line); its assumptions are never counted as supported.
@@ -156,12 +157,14 @@ Each decision then has a state:
 | `contradicted` | the evidence disproves at least one named assumption |
 | `unknown` | an assumption could not be tested, or none is named |
 | `review_due` | every assumption holds, but the decision is older than `--review-days` |
-| `supported` | every assumption holds |
+| `supported` | all named assumptions have supporting scoped provider observations |
 
 The first state that applies, in that order, is the one shown in the report and the issue. An
 assumption is never supported by evidence that could not be read, or that is older than
 `--evidence-days` (default 7) when the run checks it. A saved pull checked again later is judged
-as of that later day.
+as of that later day. The separate Review column shows independent policy triggers.
+Malformed declarations, future timestamps and undated evidence cannot establish support.
+A supported observation does not authorize risk acceptance.
 
 ## Accepted risk, or not yet triaged
 
@@ -173,7 +176,7 @@ Two different things can need a look, and recheck keeps them apart in the report
   what to decide. Issues are labelled `recheck: untriaged`.
 
 Other tools already remind people about open alerts. To recheck only decisions, set the
-`untriaged` input to `false`; issues for untriaged alerts then close on the next run.
+`untriaged` input to `false`. Existing reviews remain open until a positive disposition is available.
 
 ## What asks for another look
 
@@ -210,16 +213,14 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 
 - a new decision that needs another look opens an issue
 - when review details change, the issue is updated and a comment records the current details;
-  ages and EPSS scores are kept current by editing the issue, which notifies no one, so a daily
-  run does not comment just because a day passed
+  daily ages and score drift alone do not cause issue writes; the current report has the latest observations
 - each issue keeps a short history: a dated line for each change of news, giving the state, the
   triggers and what changed, such as `(was unknown; new assumption_contradicted)`; the newest 20
   lines are kept
-- a second issue for the same decision, from overlapping runs, is closed as a duplicate
-- once nothing is flagged (the alert was fixed, or someone made a fresh decision), the issue is closed
-  with a comment
-- issues from a source that could not be read in that run are left alone, so a lost permission never
-  closes anything
+- identical trusted duplicate reviews can be closed; ambiguous ownership or conflicting records are reported
+- closure requires an explicit fixed state for every recorded alert, a dated inactive revoked secret, a merged exact PR, or a newer recorded decision with no current triggers
+- disappearance from a group, policy filtering, unavailable data or threshold changes leave reviews unresolved
+- the Action uses a 40-unit mutation budget per run, creates only missing labels, preserves user-edited bodies and reports deferred work; overlapping runs reconcile eventually
 
 ### Inputs
 
@@ -236,17 +237,18 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 | `evidence-days` | `7` | evidence older than this cannot support a named assumption |
 
 The action rejects review and evidence windows that are not positive whole numbers, and EPSS values outside `0` to `1`.
-It refuses private-repository issue syncs whose destination repository is public, and strips or
-escapes untrusted text before placing it in issue bodies.
+The Action verifies the source and workflow repository ID and requires the same repository for issue publication. Cross-repository publication is refused because equivalent audiences cannot be established. Reports and issues escape untrusted text and only link to the source repository.
 
 **Which token.** The run's own token, with the example's permissions, reads the repository's Dependabot
 alerts and pull requests, code scanning alerts and SBOM. GitHub does not let it read secret scanning
-alerts. To read those, or another repository, pass a fine-grained personal access token as
+alerts. To read those, pass a fine-grained personal access token as
 `read-token`, with read access to Metadata, Contents, Pull requests, Dependabot alerts, Code scanning
 alerts and Secret scanning alerts.
 
 **Who can see it.** The issues and the job summary are visible to anyone who can see the repository
-the workflow runs in. Do not run it in a public repository against a private one.
+the workflow runs in. Keep security findings in that repository. The default read and issue tokens are the same workflow token; separate inputs do not create process isolation.
+
+SBOM collection uses GitHub’s asynchronous report API with Contents read permission. Report-only mode may request a generated SBOM, but does not mutate issues, labels or alerts. It accepts a validated repository-bound SPDX report via a restricted credential-free download. Report generation time is not dependency observation time.
 
 ## Releasing
 
@@ -265,7 +267,7 @@ python recheck/recheck.py --load .data/OWNER__REPO.json    # analyse a saved pul
 python recheck/recheck.py OWNER/REPO --open-issues         # sync issues, as the action does
 ```
 
-**A saved pull describes a repository's open weaknesses.** `.data/` is git-ignored; keep it private.
+**A saved pull describes a repository's open weaknesses.** `.data/` is git-ignored; keep it private. `--save` and `--load` are local-only. Offline replay cannot be combined with `--open-issues` and cannot publish to a workflow summary.
 
 ## Tests
 

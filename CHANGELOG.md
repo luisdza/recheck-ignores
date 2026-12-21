@@ -6,6 +6,15 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 Nothing yet.
 
+## v1.0.1 — 2026-12-21
+
+- Migrate to GitHub’s asynchronous SPDX SBOM API. Validate report identity and graph shape, restrict redirects, download without credentials, and bound polling and retries.
+- Validate assumption declarations, patch applicability, score ranges and evidence times. Treat shared controls as attestations and distinguish graph observations from deployment absence.
+- Prevent replay writes and cross-repository publication. Require trusted issue creator and repository IDs, verify management metadata, retain unresolved reviews, and bound mutations.
+- Keep the v1 input names and default issue-sync behavior. The explicit report-only example remains read-only for issues, labels and alerts.
+- Fixed adversarial oracle: 23 labelled cases, 3 supported, 3 contradicted, 17 unknown, 0 false-supported out of 20 cases where support was unjustified, and 0 false-rejected out of 3 supported cases. The unknown cohort includes invalid, stale, missing, unavailable and attestation-only evidence. These results apply to the fixture corpus.
+- External synthetic integration: [read-only SBOM run](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50895051301), [review creation](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50895260659), and [unchanged repeat run](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50895464019). The minimum workflow token read four of five sources; secret scanning requires a separate read token.
+
 ## v1.0.0 — 2026-12-21
 
 First stable release of Recheck Ignores with a permanent version tag.

@@ -21,9 +21,7 @@ group = "How it works"
 
 recheck keeps one open issue for each flagged decision. A change that is news, such as a new
 trigger, posts a comment, which notifies the people subscribed to the issue. A change that is not
-news, such as an age growing by a day, edits the issue, which notifies nobody. An issue closes, with
-a comment, when its decision is no longer flagged and its source was read. An issue whose source
-could not be read is left as it is.
+news, such as an age growing by a day, leaves the issue unchanged. An issue closes only on positive resolution evidence. Insufficient evidence leaves the review open.
 
 ## What happens to an issue on each run
 
@@ -34,19 +32,19 @@ This diagram shows every way an issue can change.
 ```mermaid
 stateDiagram-v2
   [*] --> Open: a decision is flagged
-  Open --> Open: details drift (silent edit)
+  Open --> Open: details drift (no write)
   Open --> Open: news (comment, then edit, and a history line)
-  Open --> Closed: nothing is flagged, and the source was read
-  Open --> Closed: a duplicate of an older issue
+  Open --> Closed: positive resolution evidence
+  Open --> Closed: identical trusted duplicate
   Closed --> [*]
 ```
 
 The same information as a list:
 
 1. An issue opens when a decision is flagged and has no open issue.
-2. When only details drift, such as ages and EPSS scores, the issue is edited without a comment.
+2. When only details drift, such as ages and EPSS scores, the report updates without an issue write.
 3. When there is news, recheck comments, then edits the issue, and adds a history line.
-4. The issue closes, with a comment, when its decision is no longer flagged and its source was read.
+4. The issue closes, with a comment, when positive resolution evidence is established.
 5. A duplicate of an older issue for the same decision is closed, with a comment.
 
 ### Each action, and who is notified
@@ -54,15 +52,15 @@ The same information as a list:
 | Action | When | Comment posted? |
 |---|---|---|
 | Open | A flagged decision has no open issue | No, but opening an issue notifies watchers of the repository |
-| Edit | The title, body or labels differ, and it is not news | No |
+| Edit | Reconciliation metadata, cohort, title or labels require an update | No |
 | Comment, then edit | The change is news | Yes: `The review details changed.`, followed by the new body |
-| Close | The decision is no longer flagged, and its source was read | Yes: `Nothing is flagged any more: it was fixed, or decided again recently. Closing.` |
-| Close as a duplicate | Another open issue for the same decision is older | Yes: `Duplicate of #N. Closing.` |
-| Leave alone | The decision's source could not be read in this run | No |
+| Close | Positive disposition for the exact alert cohort or decision | Yes, with the specific reason |
+| Close as a duplicate | An older trusted issue has an identical reconciliation record | Yes: `Duplicate of #N. Closing.` |
+| Leave alone | Evidence is incomplete, ownership ambiguous, or the write budget is exhausted | No |
 
 An issue's decision stops being flagged when it is fixed, when it is decided again recently, or
 when it is no longer a decision at all. One more case: with the `untriaged` input set to anything
-but `true`, untriaged decisions are left out, so their issues close.
+but `true`, untriaged decisions are left out. Existing reviews remain unresolved.
 
 ## What counts as news
 
@@ -100,9 +98,7 @@ Each issue ends with a History section: one dated line each time there was news.
   `history starts` on its first news.
 - **A day passing adds nothing,** because it is not news.
 - **Only the newest 20 lines** are kept, so a long-lived issue's body stays small.
-- **Only lines recheck wrote are kept.** Text a person adds to the History section by editing the
-  issue is dropped on the next edit. recheck rewrites the body on every edit, and a line that does
-  not match its exact format cannot be told apart from a forged one.
+- **Only lines recheck wrote are kept.** An altered managed body fails the integrity check. The issue remains open and is reported as ambiguous.
 
 ## Labels
 
@@ -112,22 +108,20 @@ Each issue ends with a History section: one dated line each time there was news.
 | `recheck: risk accepted` | Issues for decisions someone made | Someone decided not to fix this; its reason is being rechecked |
 | `recheck: untriaged` | Issues for decisions nobody made | Left open: nobody has decided about it yet |
 
-recheck creates these labels on each run, and overwrites their colour and description if they
-exist. The kind labels start with `recheck:` so that recheck never overwrites a label the
+recheck creates only missing labels when flagged decisions exist. The kind labels start with `recheck:` so that recheck never overwrites a label the
 repository already uses for something else. The design decision is
 [namespaced labels and a trigger alias](@/design/09-namespaced-labels-and-alias.md).
 
 ## How recheck recognises its own issues
 
 recheck only reads open issues that have the `security-recheck` label. Of those, it treats an issue
-as its own only when both of these are true:
+as its own only when creator identity, repository identity and the reconciliation record are valid, in addition to these marker checks:
 
 1. The body has a marker naming this repository and a decision ID, such as
    `<!-- recheck: owner/site dependabot-alert-1 -->`.
 2. The title starts with that same ID in brackets, such as `[dependabot-alert-1] `.
 
-An issue with a marker for another repository, or with a title that does not match its marker, is
-ignored. The [security model](@/security.md) explains why.
+New records store the repository and writer IDs, alert cohort, observation time and body checksum. Legacy GitHub Actions bot issues can be migrated only in the same repository when the live flagged decision reproduces the existing fingerprint. Ambiguous authors, altered records and stale writes are reported and left alone. A 40-unit mutation budget bounds each run. Use the example concurrency group; simultaneous APIs are not atomic. The [security model](@/security.md) explains why.
 
 ## Renamed triggers
 
@@ -146,7 +140,7 @@ The only rename so far is `likely_exploited` to `elevated_exploitation_probabili
 
     <details><summary>Answer</summary>
 
-    It is edited, because the ages in its body changed, and nobody is notified. No history line is
+    It is left unchanged. Current ages are visible in the report. No history line is
     added. See [What counts as news](#what-counts-as-news) and
     [`test_a_day_passing_refreshes_issues_without_commenting`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_issues.py).
 

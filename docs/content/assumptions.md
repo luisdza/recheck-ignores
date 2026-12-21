@@ -60,9 +60,9 @@ scanning alert, gives `assumption_unverifiable`.
 ### dev-only
 
 - **Contradicted** when any alert for the package is runtime-scoped.
-- **Supported** when every alert for the package is development-scoped.
+- **Supported** when all observed applicable dismissed-package alerts are development-scoped.
 - **Otherwise,** it reads the titles of the decision's pull requests, newest first. A title with
-  `(deps-dev)` supports it, and a title with `(deps)` contradicts it.
+  `(deps-dev)` is insufficient current evidence, and a title with `(deps)` signals production scope.
 - **Unknown** when neither gives an answer.
 - **Weak point:** for a held-back update with no alerts, the answer comes from Dependabot's title
   prefix alone. That prefix reflects how Dependabot classified the dependency when it opened the
@@ -71,7 +71,7 @@ scanning alert, gives `assumption_unverifiable`.
 ### not-installed
 
 - **Contradicted** when the SBOM lists the package, at any version.
-- **Supported** when the SBOM lists none of the decision's packages.
+- **Unknown** when the validated SBOM lists none of the decision’s packages. Graph coverage cannot establish absence from deployment.
 - **Unknown** when no package is known for the decision.
 - **Weak point:** the SBOM lists what GitHub's dependency graph found in the repository's manifests
   and lock files. A package installed another way does not appear.
@@ -79,19 +79,19 @@ scanning alert, gives `assumption_unverifiable`.
 ### no-fix
 
 - **Contradicted** when any alert behind the decision has a first patched version.
-- **Supported** otherwise.
+- **Supported** when each applicable advisory explicitly records a null patched version and a fresh dated observation. Missing or mismatched fields are unknown.
 
 ### low-exploitation
 
-- **Unknown** when GitHub has no EPSS score for an alert behind the decision.
+- **Unknown** when a score is absent, invalid, undated or stale.
 - **Contradicted** when the highest score is at or above the `epss` setting (default 10%). The
   decision then also has `elevated_exploitation_probability`.
-- **Supported** when every score is below the setting.
+- **Supported** when every applicable score is valid, fresh, dated and below the setting.
 
 ### secret-inactive
 
 - **Contradicted** when GitHub's validity check says the secret still works.
-- **Supported** when every check says it no longer works.
+- **Supported** when every check provides a fresh, dated inactive validity observation.
 - **Unknown** when GitHub cannot check, which it reports as `unknown`.
 
 ## Shared assumptions
@@ -118,19 +118,17 @@ rest on, in `.github/recheck-assumptions.json`. The file is optional.
 
 | Situation | Result | Trigger |
 |---|---|---|
-| Defined, and not yet expired | supported | none |
-| Defined, and its `expires` date has passed | supported | `review_due` |
+| Defined, and not yet expired | unknown (attested) | `assumption_unverifiable` |
+| Defined, and its `expires` date has passed | unknown (expired) | `review_due` |
 | Defined wrongly, such as without `expires` | unknown | `assumption_unverifiable` |
 | Not defined in the file | unknown | `assumption_unverifiable` |
 | The file could not be read, or will not parse | unknown | `evidence_unavailable` |
 
-Nothing recheck reads can test a compensating control. A shared assumption is therefore supported as
-recorded until it expires, and the expiry is what limits how long that trust lasts. The design
+A shared assumption is a recorded attestation. Recheck cannot test the compensating control, so the result remains unknown before and after expiry. The design
 decision is [shared assumptions in JSON, each with an expiry](@/design/05-shared-assumptions-json-with-expiry.md). When it
 expires, every decision that names it gets `review_due` in the same run. The report then lists
 the assumption with every decision resting on it, and each issue names the other decisions that
-share it. Whether "supported" is the right word for an untested control is an
-[open question](@/limits.md#open-questions).
+share it. Renewal alone does not verify a control.
 
 Each wrong definition gives its own error, such as `expires is required, as YYYY-MM-DD`. A file that
 is not valid JSON gives the line, such as `line 3: Expecting value`.
@@ -145,8 +143,7 @@ for the rest.
   `evidence_unavailable`.
 - **Old:** when the evidence is older than `evidence-days` (default 7 days), the assumption is
   unknown, with `evidence_stale`.
-- **The age of evidence** is when the data was pulled, except for the SBOM, which carries the date
-  GitHub generated it.
+- **The retrieval time** dates the provider response. SBOM generation, EPSS and validity observation times are evaluated separately. Undated, malformed or future evidence cannot provide positive support.
 - **The age is judged when the run checks it,** not when the data was pulled. A saved pull analysed
   again later is not evidence that an assumption holds today. The design decision is
   [evidence age is judged at check time](@/design/06-evidence-age-at-check-time.md).
@@ -248,7 +245,7 @@ The same information as a list:
 
     <details><summary>Answer</summary>
 
-    Both are `review_due`, in the same run. An expired shared assumption is still supported, but it
+    Both are `unknown` with `review_due` in the same run. An expired shared attestation
     adds `review_due`. See [Shared assumptions](#shared-assumptions) and
     [`test_one_expired_control_flags_every_decision_resting_on_it_in_one_run`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_assumptions.py).
 

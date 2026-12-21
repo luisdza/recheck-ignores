@@ -13,8 +13,8 @@ inputs:
   read-token:
     description: >-
       Token to read the security data with. The default, the run's own token, reads the
-      repository the workflow runs in, but not its secret scanning alerts; for those, or for
-      another repository, pass a fine-grained personal access token.
+      repository the workflow runs in, but not its secret scanning alerts; for those,
+      pass a fine-grained personal access token. Workflow publication requires the same repository.
     default: ${{ github.token }}
   issues-repo:
     description: OWNER/REPO to keep the issues in.
@@ -62,3 +62,4 @@ runs:
         RECHECK_UNTRIAGED: ${{ inputs.untriaged }}
         GH_TOKEN: ${{ inputs.read-token }}
         ISSUES_TOKEN: ${{ inputs.issues-token }}
+        RECHECK_DEFAULT_WRITER: ${{ inputs.issues-token == github.token }}

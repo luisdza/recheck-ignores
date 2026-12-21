@@ -56,7 +56,7 @@ The decision blocks use one plain layout, not the code's own output format:
 dependabot-alert-1  lodash (CVE-2026-0001, high)
   decided by alice on 2026-06-01, risk accepted
   reason: dismissed as not_used: Only used by the test suite. assumes: dev-only
-  dev-only: supported, every alert for it is development-scoped
+  dev-only: supported, every observed alert for it is development-scoped
   state: supported
   triggers: none
 ```
@@ -87,7 +87,7 @@ Its body:
 <!-- generated: ex1-issue -->
 ```markdown
 <!-- recheck: owner/site dependabot-alert-1 -->
-<!-- recheck-state: 7c6ba591081a2426 -->
+<!-- recheck-state: 18f9e81137f142fc -->
 **lodash (CVE-2026-0001, high)** in `owner/site`
 
 ### Decision or status
@@ -109,9 +109,9 @@ These signals suggest a review; they do not prove a recorded decision is wrong.
 
 ### Next step
 
-[Review the alert](https://example.invalid/security/dependabot/1) and decide whether to fix it or update the recorded decision.
+[Review the alert](https://github.com/owner/site/security/dependabot/1) and decide whether to fix it or update the recorded decision.
 
-This issue closes after a later run finds no triggers, if the source is available.
+This issue closes only with positive evidence of resolution or a fresh decision. Review remains open if evidence is insufficient.
 
 ### History
 
@@ -140,15 +140,15 @@ express (`Behind the WAF. assumes: waf-blocks-admin`).
 dependabot-alert-1  lodash (CVE-2026-0001, high)
   decided by alice on 2026-05-02, risk accepted
   reason: dismissed as not_used: Admin only. assumes: waf-blocks-admin
-  waf-blocks-admin: supported, The WAF blocks /admin from the internet (recorded, owned by platform, until 2026-06-30)
-  state: supported
-  triggers: none
+  waf-blocks-admin: unknown, The WAF blocks /admin from the internet (attested, owned by platform, until 2026-06-30; unverified)
+  state: unknown
+  trigger: assumption_unverifiable  waf-blocks-admin: The WAF blocks /admin from the internet (attested, owned by platform, until 2026-06-30; unverified)
 dependabot-alert-8  express (CVE-2026-0008, high)
   decided by bob on 2026-05-10, risk accepted
   reason: dismissed as tolerable_risk: Behind the WAF. assumes: waf-blocks-admin
-  waf-blocks-admin: supported, The WAF blocks /admin from the internet (recorded, owned by platform, until 2026-06-30)
-  state: supported
-  triggers: none
+  waf-blocks-admin: unknown, The WAF blocks /admin from the internet (attested, owned by platform, until 2026-06-30; unverified)
+  state: unknown
+  trigger: assumption_unverifiable  waf-blocks-admin: The WAF blocks /admin from the internet (attested, owned by platform, until 2026-06-30; unverified)
 ```
 
 The report's shared-assumptions table:
@@ -157,7 +157,7 @@ The report's shared-assumptions table:
 ```markdown
 | Assumption | Owner | Expires | Status | Decisions resting on it |
 |---|---|---|---|---|
-| `waf-blocks-admin` | platform | 2026-06-30 | holds | 2: dependabot-alert-1, dependabot-alert-8 |
+| `waf-blocks-admin` | platform | 2026-06-30 | attested (unverified) | 2: dependabot-alert-1, dependabot-alert-8 |
 ```
 
 **Pulled on 2026-07-01, after it expired:** both decisions change in the same run.
@@ -167,14 +167,14 @@ The report's shared-assumptions table:
 dependabot-alert-1  lodash (CVE-2026-0001, high)
   decided by alice on 2026-05-02, risk accepted
   reason: dismissed as not_used: Admin only. assumes: waf-blocks-admin
-  waf-blocks-admin: supported, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
-  state: review_due
+  waf-blocks-admin: unknown, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
+  state: unknown
   trigger: review_due  waf-blocks-admin: recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
 dependabot-alert-8  express (CVE-2026-0008, high)
   decided by bob on 2026-05-10, risk accepted
   reason: dismissed as tolerable_risk: Behind the WAF. assumes: waf-blocks-admin
-  waf-blocks-admin: supported, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
-  state: review_due
+  waf-blocks-admin: unknown, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
+  state: unknown
   trigger: review_due  waf-blocks-admin: recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
 ```
 
@@ -192,12 +192,12 @@ Each issue names the other decision in its Assumptions section. The issue for
 ```markdown
 ### Assumptions
 
-- `waf-blocks-admin`: supported, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
+- `waf-blocks-admin`: unknown, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
 - `waf-blocks-admin` is also behind: dependabot-alert-1
 ```
 
 **To resolve it:** the platform owner confirms the WAF rule still holds, and moves `expires` to a
-later date. On the next run, both decisions are `supported` again and both issues close.
+later date. On the next run, both remain unverified attestations; the expiry trigger is replaced by an unverifiable-assumption trigger.
 
 **Proof:**
 [`test_one_expired_control_flags_every_decision_resting_on_it_in_one_run`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_assumptions.py).
@@ -238,12 +238,12 @@ dependabot-pr-11  typescript held at 5.0.0, not 6.1.0
   reason: 6.x still breaks the build; migrating in Q3.
   state: unknown
   triggers: none
-issue #7: closed, with the comment: Nothing is flagged any more: it was fixed, or decided again recently. Closing.
+issue #7: left as it was (not edited, commented on or closed)
 ```
 
 - #10 is no longer a decision: for each package, only the newest held-back pull request counts.
 - #11 is the decision on record, with carol's reason and no triggers, so it needs no issue.
-- The issue for `dependabot-pr-10` closes.
+- The issue for `dependabot-pr-10` stays open pending confirmation of its disposition.
 
 **Resolution B: upgrade.** On 2026-06-02, #11 is merged. On the next run:
 
@@ -251,11 +251,11 @@ issue #7: closed, with the comment: Nothing is flagged any more: it was fixed, o
 ```text
 dependabot-pr-10  not a decision
 dependabot-pr-11  not a decision
-issue #7: closed, with the comment: Nothing is flagged any more: it was fixed, or decided again recently. Closing.
+issue #7: left as it was (not edited, commented on or closed)
 ```
 
 The hold has ended, because a later pull request was merged past 6.0.0. Neither #10 nor #11 is a
-decision, and the issue closes with the same comment.
+decision in the current analysis. The older review stays open until its exact disposition can be verified.
 
 When Dependabot proposes 7.0.0 after resolution A, `newer_version` fires again. That is intended:
 each new release asks whether the reason still holds.
@@ -289,12 +289,12 @@ one line here:
 ```markdown
 #### Risk accepted: is the reason still true? (4)
 
-- **[dependabot-alert-2](https://example.invalid/security/dependabot/2)** minimist (CVE-2026-0002, high): `no_reason` dismissed without a comment; `review_due` decided 120 days ago; decisions are rechecked every 90 days; `new_advisory` since then: GHSA-3 (medium)
+- **[dependabot-alert-2](https://github.com/owner/site/security/dependabot/2)** minimist (CVE-2026-0002, high): `no_reason` dismissed without a comment; `review_due` decided 120 days ago; decisions are rechecked every 90 days; `new_advisory` since then: GHSA-3 (medium)
 - ...
 
 #### Not yet triaged: nobody has decided (1)
 
-- **[dependabot-package-npm-tar](https://example.invalid/security/dependabot?q=is%3Aopen%20package%3Atar)** tar: 2 open alerts, worst critical: `past_due` GHSA-4 is critical and open 20 days; the limit is 7; `elevated_exploitation_probability` GHSA-4: EPSS 42% chance of exploitation in 30 days
+- **[dependabot-package-npm-tar](https://github.com/owner/site/security/dependabot?q=is%3Aopen%20package%3Atar)** tar: 2 open alerts, worst critical: `past_due` GHSA-4 is critical and open 20 days; the limit is 7; `elevated_exploitation_probability` GHSA-4: EPSS 42% chance of exploitation in 30 days
 ```
 
 **The difference:** minimist's alert was dismissed by bob, so the question is whether his decision
@@ -367,7 +367,7 @@ and
 
     </details>
 
-2. In example 3, resolution A, why does the issue for `dependabot-pr-10` close rather than change?
+2. In example 3, resolution A, why does the issue for `dependabot-pr-10` stay open?
 
     <details><summary>Answer</summary>
 
@@ -383,7 +383,7 @@ and
 
     <details><summary>Answer</summary>
 
-    It stays open, and is edited without a comment, because only the age in `review_due` changed.
+    It stays open without an edit, because only the age in `review_due` changed.
     See [Example 5](#example-5-a-source-that-cannot-be-read) and
     [What counts as news](@/issue-lifecycle.md#what-counts-as-news).
 

@@ -8,9 +8,10 @@ import sys
 import pytest
 
 import analyse
+import github_pull
 import recheck
 from conftest import SCRIPTS
-from sample import alert, data, pr
+from sample import alert, data, graph, pr
 
 
 def flagged(d=None, **policy):
@@ -101,12 +102,12 @@ def test_grouped_closed_pr_is_one_decision_with_package_specific_evidence():
         ),
         pr(41, "Bump tar from 3.0.0 to 5.0.0", "OPEN", "2026-05-01T00:00:00Z"),
     ]
-    d["sbom"] = {
-        "packages": [
+    d["sbom"] = graph(
+        [
             {"name": "npm:minimist", "versionInfo": "1.0.0"},
             {"name": "npm:tar", "versionInfo": "3.0.0"},
         ]
-    }
+    )
     found = [x for x in analyse.analyse(d) if x.source == "dependabot_prs"]
     assert len(found) == 1
     assert found[0].id == "dependabot-pr-40"
@@ -136,7 +137,7 @@ def test_grouped_decision_remains_until_every_package_is_superseded():
     assert len(found) == 1
     assert "tar" in found[0].subject
     assert "minimist" not in found[0].subject
-    d["sbom"] = {"packages": [{"name": "npm:tar", "versionInfo": "4.0.0"}]}
+    d["sbom"] = graph([{"name": "npm:tar", "versionInfo": "4.0.0"}])
     assert "dependabot-pr-40" not in flagged(d)
 
 
@@ -187,7 +188,7 @@ def test_duplicate_group_package_names_remain_flagged_when_one_copy_was_updated(
     d["dependabot_prs"] = [
         grouped_pr(40, "CLOSED", "2026-01-01T00:00:00Z", body, "2026-02-01T00:00:00Z", "carol")
     ]
-    d["sbom"] = {"packages": [{"name": "npm:tar", "versionInfo": "3.0.0"}]}
+    d["sbom"] = graph([{"name": "npm:tar", "versionInfo": "3.0.0"}])
     assert "group_details_unavailable" in flagged(d)["dependabot-pr-40"]
 
 
@@ -244,7 +245,7 @@ def test_prerelease_is_not_treated_as_a_stable_upgrade():
             "dave",
         )
     ]
-    d["sbom"] = {"packages": [{"name": "npm:framework", "versionInfo": "2.0.0-rc.1"}]}
+    d["sbom"] = graph([{"name": "npm:framework", "versionInfo": "2.0.0-rc.1"}])
     found = analyse.analyse(d)
     assert any(x.id == "dependabot-pr-16" for x in found)
 
@@ -308,7 +309,7 @@ def test_the_command_line_reports_a_saved_pull(tmp_path):
     out = run_saved(tmp_path, data()).stdout
     assert "### Needs another look (5 of 9 decisions)" in out
     assert (
-        "**[dependabot-pr-10](https://example.invalid/pull/10)** "
+        "**[dependabot-pr-10](https://github.com/owner/site/pull/10)** "
         "typescript held at 5.0.0, not 6.0.0" in out
     )
 
@@ -414,7 +415,7 @@ def test_an_open_secret_is_always_flagged():
             "number": 32,
             "state": "open",
             "created_at": "2026-05-29T00:00:00Z",
-            "html_url": "https://example.invalid/ss/32",
+            "html_url": "https://github.com/owner/site/ss/32",
             "secret_type_display_name": "Slack Token",
             "validity": "unknown",
         }
@@ -500,7 +501,7 @@ def test_a_private_repository_is_never_reported_in_a_public_workflow_run(tmp_pat
     env, summary = in_a_workflow_run(tmp_path, workflow_private=False)
     run = run_saved(tmp_path, pull, **env)
     assert run.returncode != 0
-    assert "Refusing to report on private repository owner/site" in run.stderr
+    assert "workflow publication cannot be verified" in run.stderr
     assert "dependabot" not in run.stdout + run.stderr  # no finding leaks into the log
     assert not summary.exists()
 
@@ -510,9 +511,9 @@ def test_a_private_repository_is_reported_in_a_private_workflow_run(tmp_path):
     pull["settings"] = {"private": True}
     env, summary = in_a_workflow_run(tmp_path, workflow_private=True)
     run = run_saved(tmp_path, pull, **env)
-    assert run.returncode == 0, run.stderr
-    assert "### Needs another look" in run.stdout
-    assert "### Needs another look" in summary.read_text(encoding="utf-8")
+    assert run.returncode != 0
+    assert "workflow publication cannot be verified" in run.stderr
+    assert not summary.exists()
 
 
 def test_a_public_repository_is_reported_anywhere(tmp_path):
@@ -520,8 +521,8 @@ def test_a_public_repository_is_reported_anywhere(tmp_path):
     pull["settings"] = {"private": False}
     env, _ = in_a_workflow_run(tmp_path, workflow_private=False)
     run = run_saved(tmp_path, pull, **env)
-    assert run.returncode == 0, run.stderr
-    assert "### Needs another look" in run.stdout
+    assert run.returncode != 0
+    assert "workflow publication cannot be verified" in run.stderr
 
 
 SHA = (  # three commit SHAs of one action, oldest first
@@ -628,3 +629,51 @@ def test_untriaged_alerts_can_be_left_out(tmp_path):
     assert "### Needs another look (4 of 6 decisions)" in out
     assert "Not yet triaged" not in out
     assert "dependabot-package-npm-tar" not in out
+
+
+def test_p0_replay_cannot_sync_even_with_invalid_json(tmp_path):
+    snapshot = tmp_path / "invalid.json"
+    snapshot.write_text("not-json", encoding="utf-8")
+    run = subprocess.run(  # noqa: S603
+        [sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(snapshot), "--open-issues"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 2
+    assert "--load is read-only" in run.stderr
+
+
+@pytest.mark.parametrize("visibility", ["public", "private", "unavailable"])
+def test_p0_publication_requires_same_verified_repository(monkeypatch, visibility):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/site")
+    monkeypatch.setenv("GITHUB_REPOSITORY_ID", "42")
+    monkeypatch.setattr(github_pull, "repository_visibility", lambda _: visibility)
+    assert (recheck.publication_error(data()) is None) == (visibility != "unavailable")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/other")
+    assert recheck.publication_error(data()) is not None
+
+
+def test_p0_untrusted_report_text_cannot_emit_commands_or_links():
+    d = data()
+    d["dependabot_alerts"][0]["dismissed_comment"] = (
+        "\n::warning::injected\n![track](https://evil.invalid/x) | @everyone"
+    )
+    d["dependabot_alerts"][0]["html_url"] = "https://evil.invalid/fake"
+    text = recheck.report(d, analyse.analyse(d))
+    assert not any(line.startswith("::") for line in text.splitlines())
+    assert "![track]" not in text
+    assert "@everyone" not in text
+    assert "https://evil.invalid" not in text
+
+
+def test_p0_guard_precedes_local_export(monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/other")
+    monkeypatch.setattr(github_pull, "pull", lambda _: data())
+    destination = tmp_path / "unsafe-export"
+    monkeypatch.setattr(sys, "argv", ["recheck", "owner/site", "--save", str(destination)])
+    with pytest.raises(SystemExit, match="cross-repository"):
+        recheck.main()
+    assert not destination.exists()

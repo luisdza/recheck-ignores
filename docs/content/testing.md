@@ -161,7 +161,7 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 | `no-fix` | `test_a_published_fix_contradicts_no_fix` |
 | `low-exploitation` | `test_low_exploitation_is_tested_against_the_epss_threshold` |
 | `secret-inactive` | `test_a_secret_that_still_works_contradicts_secret_inactive` |
-| A shared assumption holds as recorded until it expires | `test_a_shared_assumption_holds_as_recorded_until_it_expires` |
+| A shared assumption is attested until it expires | `test_a_shared_assumption_is_attested_until_it_expires` |
 | An expired shared assumption flags every decision on it in one run | `test_one_expired_control_flags_every_decision_resting_on_it_in_one_run` |
 | Each wrong definition says what is wrong | `test_each_wrong_definition_says_what_is_wrong` |
 | A file that will not parse gives the line | `test_a_file_that_will_not_parse_names_the_line` |
@@ -189,10 +189,10 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 | Behaviour | Test |
 |---|---|
 | One issue per flagged decision | `test_opens_one_issue_per_flagged_decision` |
-| A day passing edits the issue, and posts no comment | `test_a_day_passing_refreshes_issues_without_commenting` |
+| A day passing causes no issue write | `test_a_day_passing_refreshes_issues_without_commenting` |
 | News posts a comment | `test_news_still_comments_on_the_issue` |
 | The comment is posted before the fingerprint is saved | `test_news_is_posted_before_the_fingerprint_is_saved` |
-| An issue closes once nothing is flagged | `test_closes_an_issue_once_nothing_is_flagged` |
+| An issue closes on explicit fixed evidence | `test_closes_an_issue_once_nothing_is_flagged` |
 | An issue is never closed when its source could not be read | `test_never_closes_an_issue_whose_source_could_not_be_read` |
 | Duplicates are closed, and the oldest kept | `test_duplicate_issues_are_closed_and_the_oldest_kept` |
 | A forged marker is not trusted | `test_does_not_trust_a_forged_marker_for_a_different_title` |
