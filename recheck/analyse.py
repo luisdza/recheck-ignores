@@ -50,6 +50,7 @@ COMMENTS_FETCHED = 20  # github_pull.PRS_QUERY reads the last 20 comments of eac
 ECOSYSTEM_ALIASES: dict[str, str] = {
     "npm": "npm",
     "npm_and_yarn": "npm",
+    "bun": "npm",
     "pip": "pip",
     "pypi": "pip",
     "uv": "pip",
