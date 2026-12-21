@@ -1,0 +1,61 @@
++++
+title = "11. One major tag, v1, that moves"
+weight = 11
++++
+
+## On this page
+
+- How releases reach callers, and how a caller can control when they do.
+
+## Before you read
+
+- Nothing.
+
+## Summary
+
+Callers use the action as `luisdza/recheck-ignores@v1`. A release moves the `v1` tag to a newer
+commit, so every caller gets it on their next run. A caller who wants to choose when can pin the
+commit, by its hash or in a lock file. A change that would break callers needs a new tag, `v2`.
+
+## Context
+
+A composite action is used by its Git reference. Callers expect `v1` to keep working, and expect
+fixes without changing their workflow.
+
+## Decision
+
+- One moving major tag, `v1`.
+- Every move of `v1` is dated in `CHANGELOG.md`, with the commit it points at.
+- A breaking change gets `v2`.
+
+## Alternatives considered
+
+- **A tag for each release only,** such as `v1.4.0`: callers would need to update their workflow
+  for every fix.
+- **Commit hashes only:** the safest for callers, and still possible, but every update is manual.
+
+## Consequences
+
+- **Good:** callers get fixes without changing anything.
+- **Bad:** callers get changes without choosing to. Each release must avoid surprising them, such as
+  by editing issues silently rather than commenting.
+- **Bad:** a caller with a lock file stays on the old commit until they update the lock file.
+
+## When to revisit
+
+- At the first change that would break callers. See the
+  [`v2` question on the limits page](@/limits.md#open-questions).
+
+## Check your understanding
+
+1. `v1` moves. Does a caller who pinned the commit in a lock file get the new version?
+
+    <details><summary>Answer</summary>
+
+    No, not until they update the lock file. See [Consequences](#consequences).
+
+    </details>
+
+## Related pages
+
+- [Decision 9: namespaced labels and an alias](@/design/09-namespaced-labels-and-alias.md).

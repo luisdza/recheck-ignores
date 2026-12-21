@@ -25,6 +25,8 @@
     // Keep sequence diagrams' text full size: long messages wrap onto more lines, and a diagram
     // still too wide scrolls sideways rather than shrinking until it cannot be read.
     sequence: { useMaxWidth: false, wrap: true, width: 140, actorMargin: 16 },
+    // Less space between a flowchart's steps, so a long one needs less scrolling.
+    flowchart: { rankSpacing: 30 },
     theme: dark ? "dark" : "default",
   });
   window.mermaid.run({ querySelector: ".mermaid" });
