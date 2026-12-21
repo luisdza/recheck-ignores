@@ -93,7 +93,9 @@ def norm_ecosystem(raw: str | None) -> str:
 
 def norm_pkg(ecosystem: str, name: str) -> str:
     """Normalize a package name according to its ecosystem's rules."""
-    cleaned = name.strip().lower()
+    cleaned = name.strip()
+    if ecosystem != "maven":
+        cleaned = cleaned.lower()
     if ecosystem == "pip":
         return re.sub(r"[-_.]+", "-", cleaned)
     return cleaned
