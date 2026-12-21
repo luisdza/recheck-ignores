@@ -92,6 +92,8 @@ A workflow run's log and job summary can be read by anyone who can see the workf
 If recheck cannot tell whether that repository is private, a refusal costs one failed run, and a
 wrong guess could publish a private repository's findings. Repository identity comes from GitHub metadata and the workflow repository ID. Two private repositories may have different readers.
 
+The read and issues inputs may resolve to the same workflow token in one composite action. Separate token inputs do not provide process isolation. The async SBOM generation endpoint requires Contents read; temporary report downloads receive no GitHub token. Report-only generates a dependency graph report and performs no issue, label or alert mutation.
+
 ## Untrusted text
 
 Comments, dismissal reasons and package names come from people recheck does not control. Before such

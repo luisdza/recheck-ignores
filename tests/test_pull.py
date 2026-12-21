@@ -223,3 +223,49 @@ def test_p0_partial_rest_payload_is_unavailable(monkeypatch):
     for malformed in ("[]", "[{}, []]", "[[1]]", "not-json"):
         monkeypatch.setattr(github_pull, "gh", lambda *_, value=malformed: (0, value))
         assert "unavailable" in github_pull.api_list("repos/owner/site/issues")
+
+
+def test_p0_sbom_processing_timeout_and_transient_failures(monkeypatch):
+    generated = "https://api.github.com/repos/owner/site/dependency-graph/sbom/fetch-report/a1"
+    calls = []
+    ticks = iter([0, 0, 2, 2, 6, 6, 70])
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks, 70))
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    responses = iter(
+        [
+            (201, None, json.dumps({"sbom_url": generated}).encode()),
+            (429, None, b""),
+            (503, None, b""),
+            (202, None, b""),
+        ]
+    )
+
+    def request(*args):
+        calls.append(args)
+        return next(responses)
+
+    monkeypatch.setattr(sbom, "request", request)
+    assert sbom._collect("owner/site", "fixture-token") == {  # noqa: SLF001
+        "unavailable": "SBOM generation timed out"
+    }
+    assert len(calls) == 4
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "https://evil.invalid/report",
+        "https://api.github.com/repos/other/site/dependency-graph/sbom/fetch-report/a1",
+        "https://api.github.com/repos/owner/site/dependency-graph/sbom/fetch-report/../escape",
+    ],
+)
+def test_p0_sbom_rejects_mismatched_fetch_url(monkeypatch, invalid):
+    calls = []
+
+    def request(*args):
+        calls.append(args)
+        return 201, None, json.dumps({"sbom_url": invalid}).encode()
+
+    monkeypatch.setattr(sbom, "request", request)
+    assert "unavailable" in sbom._collect("owner/site", "fixture-token")  # noqa: SLF001
+    assert len(calls) == 1

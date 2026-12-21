@@ -36,7 +36,7 @@ SUPPORTED, CONTRADICTED, UNKNOWN = "supported", "contradicted", "unknown"
 PATH = ".github/recheck-assumptions.json"  # where a repository defines its own assumptions
 SHARED = "shared_assumptions"  # the pulled source that holds that file
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-REFERENCE = re.compile(r"\bassumes?\s*:[ \t]*([^\n;.!?]*)(?=[\n;.!?]|$)", re.IGNORECASE)
+REFERENCE = re.compile(r"\bassumes?\s*:[ \t]*(.*?)(?=[.!?](?=\s|$)|;|\r?\n|$)", re.IGNORECASE)
 DEPS_DEV = re.compile(r"\(deps-dev\)", re.IGNORECASE)
 DEPS = re.compile(r"\(deps\)", re.IGNORECASE)
 LABELS = {

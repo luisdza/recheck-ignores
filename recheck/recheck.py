@@ -295,7 +295,11 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 - CLI validation and publica
         loaded = {s for s in github_pull.SOURCES if available(data, s)}
         try:
             done = issues.sync(
-                decisions, data["repo"], args.issues_repo or data["repo"], loaded, snapshot=data
+                decisions,
+                data["repo"],
+                args.issues_repo or data["repo"],
+                loaded,
+                snapshot={**data, "evidence_days": policy.evidence_days},
             )
         except (RuntimeError, ValueError, OSError):
             raise SystemExit(

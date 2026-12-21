@@ -106,6 +106,8 @@ The same information as a list:
 6. Only when issues are on (the `open-issues` input), `github_pull.py` checks that the source
    and destination repository are the same, and then `issues.py` reconciles trusted issues.
 
+The SBOM uses GitHub’s asynchronous generation and fetch-report endpoints. A bounded poll follows processing responses, validates a repository-bound report ID and downloads the resulting SPDX document without GitHub credentials on an approved HTTPS host. Graph generation time is recorded separately from the pull time; actual underlying dependency observation time remains unknown. GitHub dependency graph coverage includes default-branch manifests, lock files and dependency submissions. An unavailable or incomplete graph leaves absence unknown.
+
 ## The shape of a pull
 
 A pull is one JSON object. `--save` writes it to a file, and `--load` reads it back.

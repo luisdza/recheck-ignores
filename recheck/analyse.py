@@ -425,7 +425,8 @@ def _valid_record(item: object, source: str) -> bool:
     state = item.get("state")
     if source == "dependabot_prs":
         return (
-            state in {"OPEN", "CLOSED", "MERGED"}
+            isinstance(state, str)
+            and state in {"OPEN", "CLOSED", "MERGED"}
             and ts(item.get("createdAt")) is not None
             and isinstance(item.get("title"), str)
             and isinstance(item.get("url"), str)
@@ -1198,9 +1199,8 @@ def analyse(
     alerts, prs = source("dependabot_alerts"), source("dependabot_prs")
     rules = Rules(policy or Policy(), now or when(data["pulled_at"]), alerts)
     graph = data.get("sbom")
-    created = (
-        ts((graph.get("creationInfo") or {}).get("created")) if isinstance(graph, dict) else None
-    )
+    creation = graph.get("creationInfo") if isinstance(graph, dict) else None
+    created = ts(creation.get("created")) if isinstance(creation, dict) else None
     check_time = when(data["pulled_at"])
     fresh_graph = created is not None and timedelta(0) <= check_time - created <= timedelta(
         days=rules.policy.evidence_days
@@ -1259,7 +1259,8 @@ def read_evidence(
             unavailable[assumptions.SHARED] = str(exc)
     sbom = data.get("sbom")
     if isinstance(sbom, dict):  # the SBOM says when GitHub generated it
-        created = ts(str((sbom.get("creationInfo") or {}).get("created") or "") or None)
+        creation = sbom.get("creationInfo")
+        created = ts(creation.get("created")) if isinstance(creation, dict) else None
         if created is None:
             read_at.pop("sbom", None)
         else:

@@ -487,6 +487,7 @@ def pull(repo: str) -> Json:
         r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", str(meta.get("full_name", ""))
     ):
         raise SystemExit("Cannot verify source repository identity")
+    started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     secrets = api_list(f"repos/{repo}/secret-scanning/alerts?per_page=100")
     if isinstance(secrets, list):  # keep the alert, never the secret itself
         for s in secrets:
@@ -494,7 +495,7 @@ def pull(repo: str) -> Json:
     result = {
         "repo": meta["full_name"],
         "repo_id": meta.get("id"),
-        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "started_at": started_at,
         "settings": {
             k: meta.get(k) for k in ("private", "default_branch", "security_and_analysis")
         },

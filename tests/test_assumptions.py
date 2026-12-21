@@ -456,3 +456,16 @@ def test_p0_labelled_assumption_oracle(scenario, expected):  # noqa: C901, PLR09
         if scenario == "duplicate-control":
             d["shared_assumptions"]["text"] = WAF[:-1] + ', "waf-blocks-admin": {}}'
     assert decision(d, checked_at=checked_at).state == expected
+
+
+def test_p0_malformed_graph_metadata_is_unknown():
+    d = data()
+    lodash(d, "assumes: not-installed")
+    d["sbom"]["creationInfo"] = "malformed"
+    assert decision(d).state == "unknown"
+
+
+def test_p0_punctuation_cannot_hide_a_malformed_assumption():
+    d = data()
+    lodash(d, "assumes: dev-only!unexpected", scope="development")
+    assert decision(d).state == "unknown"

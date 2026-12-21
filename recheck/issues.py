@@ -17,9 +17,9 @@ import subprocess
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from sbom import timestamp
 
@@ -253,10 +253,13 @@ def source_link(label: str, url: str, repo: str) -> str:
     """Link only to the source repository on GitHub, without arbitrary external URLs."""
     try:
         parsed = urlsplit(url)
+        path = unquote(parsed.path)
         if (
             parsed.scheme == "https"
             and parsed.netloc == "github.com"
-            and parsed.path.casefold().startswith(f"/{repo.casefold()}/")
+            and path.casefold().startswith(f"/{repo.casefold()}/")
+            and not (set(path.split("/")) & {".", ".."})
+            and "\\" not in path
             and not any(c.isspace() or unicodedata.category(c).startswith("C") for c in url)
         ):
             return f"[{safe_markdown(label)}]({quote(url, safe=':/?&=%-._~#')})"
@@ -417,7 +420,9 @@ def resolution(
             and a.get("validity") == "inactive"
             and (validity_time := timestamp(a.get("validity_checked_at"))) is not None
             and (observed := timestamp(snapshot.get("pulled_at"))) is not None
-            and validity_time <= observed
+            and timedelta(0)
+            <= observed - validity_time
+            <= timedelta(days=snapshot.get("evidence_days", 7))
             for a in found
         ):
             return (
@@ -432,8 +437,9 @@ def resolution(
     d = decisions.get(ex_id)
     if (
         d
+        and ex_id.startswith(("dependabot-alert-", "code-scanning-", "dependabot-pr-"))
         and not d.triggers
-        and d.decided_by
+        and d.decided_by not in {None, "unknown", "a deleted account"}
         and prior
         and d.decided_at > prior
         and (not d.checks or d.state == "supported")
