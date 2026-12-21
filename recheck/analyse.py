@@ -695,7 +695,8 @@ def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) ->
         matching_pr = open_prs.get(key)
         if matching_pr is None:
             bare = bare_open_prs.get(norm_pkg("", pkg), [])
-            if len(bare) == 1:
+            possible_keys = [k for k in grouped if k[1] == norm_pkg(k[0], pkg)]
+            if len(bare) == 1 and len(possible_keys) == 1:
                 matching_pr = bare[0]
         d = Decision(
             f"dependabot-package-{ecosystem}-{pkg}",
