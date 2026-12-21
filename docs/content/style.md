@@ -90,6 +90,16 @@ install. Its files are in `docs/`: `config.toml` for the settings, `content/` fo
 workflow builds it on every pull request, and publishes it to GitHub Pages from `main`. A link
 to a missing page or a missing heading fails the build.
 
+Before it builds, the workflow runs two checks in `docs/check/`:
+
+- `check_docs.py` fails if the triggers, built-in assumptions or inputs on these pages differ from
+  the code, if a page names a test that does not exist, or if a generated example differs from
+  what the code produces. After a deliberate change, `python docs/check/check_docs.py --write`
+  rewrites the generated examples.
+- `mermaid.mjs` fails if a diagram does not parse with the copy of Mermaid the site serves.
+
+[How it is tested](@/testing.md#what-the-docs-checks-catch) lists what each check catches.
+
 To preview it locally:
 
 1. Download Zola 0.23.6 for your system from its

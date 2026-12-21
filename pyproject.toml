@@ -21,6 +21,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "recheck/recheck.py" = ["T201"] # a command-line tool: it prints its report
+"docs/check/check_docs.py" = ["T201"] # a command-line check: it prints what does not match
 "tests/**" = [
     "S101",    # pytest asserts
     "D1",      # test names say what they check
@@ -41,8 +42,8 @@ docstring-code-format = true
 python_version = "3.10"
 strict = true
 warn_unreachable = true
-mypy_path = ["recheck", "tests"]
-files = ["recheck", "tests"]
+mypy_path = ["recheck", "tests", "docs/check"]
+files = ["recheck", "tests", "docs/check"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -50,6 +51,10 @@ module = ["test_analyse", "test_assumptions", "test_issues", "test_pull", "conft
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = ["doc_examples"]
+disallow_untyped_calls = false  # it builds its examples with the tests' untyped sample builders
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

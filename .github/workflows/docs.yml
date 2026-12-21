@@ -34,6 +34,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zola"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/zola" zola
           echo "$RUNNER_TEMP/zola" >> "$GITHUB_PATH"
+      - name: Check the docs match the code (triggers, assumptions, inputs, tests, examples)
+        run: python3 docs/check/check_docs.py
+      - name: Check every Mermaid diagram parses, with the copy the site serves
+        run: node docs/check/mermaid.mjs
       - name: zola build (a broken link or missing heading fails)
         run: zola --root docs build
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

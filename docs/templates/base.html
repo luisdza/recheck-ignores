@@ -10,33 +10,30 @@
 <body>
   <a class="skip" href="#content">Skip to the page content</a>
   <header class="site">
-    <a class="name" href="{{ config.base_url }}/">{{ config.title }}</a>
-    <a href="{{ config.extra.repo_url }}">Source on GitHub</a>
+    <div class="site-inner">
+      <div class="brand">
+        <a class="name" href="{{ get_url(path='/') }}">
+          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7"/><path d="m8 12 2.5 2.5L15 10"/></svg>
+          {{ config.title }}
+        </a>
+        <span class="site-label">Documentation</span>
+      </div>
+      <a class="source-link" href="{{ config.extra.repo_url }}">GitHub <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></a>
+    </div>
   </header>
+  <details class="mobile-nav">
+    <summary>Browse documentation</summary>
+    <nav class="pages" aria-label="All pages (mobile)">{% include "navigation.html" %}</nav>
+  </details>
   <div class="layout">
-    <nav class="pages" aria-label="All pages">
-      {% set home = get_section(path="_index.md") %}
-      <ul>
-        <li><a href="{{ home.permalink }}"{% if current_path == "/" %} aria-current="page"{% endif %}>Home</a></li>
-        {% for p in home.pages %}{% if not p.extra.group %}
-        <li><a href="{{ p.permalink }}"{% if current_path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
-        {% endif %}{% endfor %}
-      </ul>
-      {% for group in config.extra.groups %}
-      <p class="group">{{ group }}</p>
-      <ul>
-        {% for p in home.pages %}{% if p.extra.group == group %}
-        <li><a href="{{ p.permalink }}"{% if current_path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
-        {% endif %}{% endfor %}
-        {% for path in home.subsections %}{% set s = get_section(path=path) %}{% if s.extra.group == group %}
-        <li><a href="{{ s.permalink }}"{% if s.path in current_path %} aria-current="page"{% endif %}>{{ s.title }}</a></li>
-        {% endif %}{% endfor %}
-      </ul>
-      {% endfor %}
-    </nav>
+    <aside class="sidebar">
+      <p class="nav-label">Documentation</p>
+      <nav class="pages" aria-label="All pages">{% include "navigation.html" %}</nav>
+    </aside>
     <main id="content">
       {% block content %}{% endblock content %}
     </main>
+    {% block toc %}{% endblock toc %}
   </div>
   <script src="{{ get_url(path='javascripts/mermaid-12.4.1.min.js') }}"></script>
   <script src="{{ get_url(path='javascripts/diagrams.js') }}"></script>

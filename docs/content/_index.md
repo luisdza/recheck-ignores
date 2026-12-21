@@ -100,17 +100,18 @@ Pick the path that matches your question, and read its pages in order.
 | Your question | Pages, in order | Time |
 |---|---|---|
 | What does it do? | This page, then the [glossary](@/glossary.md)'s first table, then [Architecture](@/architecture.md) | About 15 minutes |
-| How do I set it up? | The README's [Use it in a repository](https://github.com/luisdza/recheck-ignores#use-it-in-a-repository) section | About 10 minutes |
-| How do I change the code? | [Architecture](@/architecture.md), then the [glossary](@/glossary.md) | About 30 minutes |
+| How do I set it up? | [How-to guides](@/guides.md), then [Troubleshooting](@/troubleshooting.md) if a step does not give the expected result | About 15 minutes |
+| How do I change the code? | [Architecture](@/architecture.md), then [How it is tested](@/testing.md), then the [glossary](@/glossary.md) | About 40 minutes |
 | How does it decide what to flag? | [Decisions and triggers](@/decisions-and-triggers.md), then [Assumptions and states](@/assumptions.md), then [Worked examples](@/examples.md) | About 40 minutes |
 | What happens to the issues? | [The issue lifecycle](@/issue-lifecycle.md) | About 15 minutes |
 | Can I trust it with private data? | [Security model](@/security.md) | About 15 minutes |
 | Why is it built this way, and what is missing? | [Design decisions](@/design/_index.md), then [Limits and open questions](@/limits.md) | About 30 minutes |
 | Do I understand it? | [Test your understanding](@/self-test.md), and the **Check your understanding** questions at the end of each page | About 30 minutes |
 
-> **Note:** More pages are planned: how-to guides and troubleshooting, a map from each behaviour to
-> the test that proves it, and checks that keep the docs in step with the code. They are listed in
-> [issue #38](https://github.com/luisdza/recheck-ignores/issues/38).
+> **Note:** The docs build checks these pages against the code: the triggers, the assumptions,
+> the inputs, every test they name, every diagram, and every output on the
+> [worked examples](@/examples.md) page. [How it is tested](@/testing.md#what-the-docs-checks-catch)
+> lists what each check catches.
 
 ## Check your understanding
 

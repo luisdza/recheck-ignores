@@ -19,6 +19,6 @@ internal_level = "error"  # a link to a missing page or heading fails the build
 [extra]
 # Sidebar groups, in order. A page or section joins one with extra.group; in a group, pages come
 # first, by weight, then sections.
-groups = ["How it works", "Thinking it through", "About these docs"]
+groups = ["Using it", "How it works", "Thinking it through", "About these docs"]
 repo_url = "https://github.com/luisdza/recheck-ignores"
 edit_url = "https://github.com/luisdza/recheck-ignores/edit/main/docs/content/"
