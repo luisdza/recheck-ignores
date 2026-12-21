@@ -54,9 +54,10 @@ original alert. The signals do not prove that the original decision was wrong.
 | Decision | Issue id | Comes from |
 |---|---|---|
 | Alert dismissed | `dependabot-alert-n`, `code-scanning-n` | A person dismissed it |
+| Alerts auto-dismissed | `dependabot-auto-dismissed-ECOSYSTEM-SCOPE` | A Dependabot auto-triage rule dismissed them: one decision per ecosystem and dependency scope, since GitHub does not say which rule acted |
 | Alerts left open | `dependabot-package-ECOSYSTEM-NAME`, `code-scanning-n` | Open alerts: one decision per package, since one upgrade usually fixes them all |
-| Update held back | `dependabot-pr-n` | A person closed a Dependabot PR, nothing newer was merged, and the SBOM shows the old version is still installed; grouped PRs are tracked as one decision |
-| Secret not revoked | `secret-scanning-n` | An open secret alert, or one closed as anything but revoked |
+| Update held back | `dependabot-pr-n` | A person closed a Dependabot PR, or a maintainer told Dependabot to `ignore` or `close` it; no later merged update reached its version, and the SBOM shows the old version is still installed; grouped PRs are tracked as one decision |
+| Secret not revoked | `secret-scanning-n` | An open secret alert, one closed as anything but revoked, or one marked revoked that GitHub says still works |
 
 ## What asks for another look
 
@@ -65,11 +66,13 @@ original alert. The signals do not prove that the original decision was wrong.
 | `review_due` | a person decided more than `--review-days` (default 90) ago |
 | `no_reason` | it was dismissed or closed without a comment |
 | `new_advisory` | a new advisory for the same package arrived after the decision |
-| `newer_version` | Dependabot proposed a newer version after a held-back update |
+| `newer_version` | a later, unmerged Dependabot PR offers the held-back version or a newer one |
+| `dependabot_ignored` | a maintainer told Dependabot to ignore the update, so no newer PR will come |
 | `group_details_unavailable` | a closed grouped Dependabot PR has missing or ambiguous package details |
+| `auto_dismissed_severe` | an auto-triage rule dismissed a high or critical alert (a rule's age alone never flags it) |
 | `likely_exploited` | GitHub's EPSS score for the advisory is at least `--epss` (default 0.1, a 10% chance in 30 days) |
 | `past_due` | an alert has been open longer than its severity allows: critical 7 days, high 30, medium 90, low 180 |
-| `secret_active` | a secret was closed without revoking it, and GitHub's validity check says it still works |
+| `secret_active` | a secret was closed without revoking it, or marked revoked, and GitHub's validity check says it still works |
 | `secret_open` | a secret scanning alert is open |
 
 ## Use it in a repository
@@ -175,9 +178,18 @@ it.
 
 - **Dependabot PRs are parsed from single-update titles or grouped-update PR bodies.** Recognized
   group titles with missing, incomplete, or repeated package details are flagged for manual review
-  when closed. Package names are matched without ecosystem or directory context. Saved pulls made
-  before grouped support lack PR bodies and must be pulled again for complete group details.
-- **Dependabot PRs are found with GitHub search, which stops at 1000 results.**
+  when closed. Packages are matched by ecosystem (from the PR's branch name) and manifest
+  directory (from its title). Saved pulls made before this lack branch names, so their packages
+  are matched by name alone, and only where that name is unambiguous. Saved pulls made before
+  grouped support lack PR bodies and must be pulled again for complete group details.
+- **Dependabot PRs are found with GitHub search, which stops at 1000 results.** Larger histories
+  are read in date windows; if they still cannot be split small enough, the source is reported
+  unavailable rather than incomplete.
+- **Auto-dismissed alerts are grouped by ecosystem and scope, not by rule.** GitHub's API does not
+  say which auto-triage rule dismissed an alert, so two rules for the same ecosystem and scope share
+  one decision.
+- **Only the last 20 comments and reviews of a PR are read.** A reason or `@dependabot` command
+  older than that is missed; the decision says so when it happens.
 - **Without the SBOM, a held-back update that was later installed by hand still counts as held back.**
 - **Open code scanning alerts count only if they have a security severity.**
 

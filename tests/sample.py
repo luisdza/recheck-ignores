@@ -82,9 +82,18 @@ DATA = {
         ),
         # A second, recent and low alert for the same package: grouped with the first.
         alert(7, "tar", "open", "2026-05-30T00:00:00Z", severity="low"),
-        # Fixed and auto-dismissed alerts are not decisions.
+        # A fixed alert is not a decision.
         alert(5, "axios", "fixed", "2026-01-01T00:00:00Z"),
-        alert(6, "debug", "auto_dismissed", "2026-01-01T00:00:00Z"),
+        # Auto-dismissed alerts are one decision per rule (ecosystem and scope); a low one holds.
+        alert(
+            6,
+            "debug",
+            "auto_dismissed",
+            "2026-01-01T00:00:00Z",
+            severity="low",
+            dependency={"package": {"name": "debug", "ecosystem": "npm"}, "scope": "development"},
+            auto_dismissed_at="2026-01-01T00:00:00Z",
+        ),
     ],
     "dependabot_prs": [
         # Held back by a person, then a newer version proposed.

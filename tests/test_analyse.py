@@ -9,7 +9,7 @@ import pytest
 import analyse
 import recheck
 from conftest import SCRIPTS
-from sample import data, pr
+from sample import alert, data, pr
 
 
 def flagged(d=None, **policy):
@@ -21,6 +21,7 @@ def test_finds_every_decision_and_only_decisions():
     assert set(flagged()) == {
         "dependabot-alert-1",
         "dependabot-alert-2",
+        "dependabot-auto-dismissed-npm-development",
         "dependabot-package-npm-minimist",
         "dependabot-package-npm-tar",
         "dependabot-pr-10",
@@ -294,8 +295,105 @@ def test_the_command_line_reports_a_saved_pull(tmp_path):
         text=True,
         check=True,
     ).stdout
-    assert "### Needs another look (5 of 8 decisions)" in out
+    assert "### Needs another look (5 of 9 decisions)" in out
     assert (
         "**[dependabot-pr-10](https://example.invalid/pull/10)** "
         "typescript held at 5.0.0, not 6.0.0" in out
     )
+
+
+def auto_dismissed(number, pkg, sev, scope="development", ecosystem="npm"):
+    return alert(
+        number,
+        pkg,
+        "auto_dismissed",
+        "2026-01-01T00:00:00Z",
+        severity=sev,
+        dependency={"package": {"name": pkg, "ecosystem": ecosystem}, "scope": scope},
+        auto_dismissed_at="2026-01-02T00:00:00Z",
+    )
+
+
+def test_auto_dismissed_alerts_are_one_decision_per_rule_flagged_only_when_severe():
+    d = data()
+    d["dependabot_alerts"] = [
+        auto_dismissed(50, "a", "low"),
+        auto_dismissed(51, "b", "high"),
+        auto_dismissed(52, "c", "low", scope="runtime"),
+    ]
+    found = {x.id: x for x in analyse.analyse(d) if x.id.startswith("dependabot-auto")}
+    assert set(found) == {
+        "dependabot-auto-dismissed-npm-development",
+        "dependabot-auto-dismissed-npm-runtime",
+    }
+    dev = found["dependabot-auto-dismissed-npm-development"]
+    assert dev.subject == "npm development-scope alerts: 2 auto-dismissed, worst high"
+    assert [t for t, _ in dev.triggers] == ["auto_dismissed_severe"]
+    assert "GHSA-51" in dev.triggers[0][1]
+    assert "scope%3Adevelopment" in dev.url
+    # A rule is never decided again, so its age alone does not flag it.
+    assert found["dependabot-auto-dismissed-npm-runtime"].triggers == []
+
+
+def trusted(author, body, created="2026-01-03T00:00:00Z", association="OWNER"):
+    return {
+        "author": author,
+        "authorAssociation": association,
+        "createdAt": created,
+        "body": body,
+    }
+
+
+def test_unignoring_one_grouped_dependency_keeps_the_others_ignored():
+    p = grouped_pr(40, "CLOSED", "2026-01-01T00:00:00Z", GROUP_BODY, "2026-01-02T00:00:00Z")
+    p["comments"] = [
+        trusted("alice", "@dependabot ignore minimist major version", "2026-01-01T01:00:00Z"),
+        trusted("alice", "@dependabot unignore tar", "2026-01-01T02:00:00Z"),
+    ]
+    active, line, _ = analyse.dependabot_directive(p)
+    assert active is not None
+    assert line == "@dependabot ignore minimist major version"
+    p["comments"].append(trusted("alice", "@dependabot unignore minimist", "2026-01-01T03:00:00Z"))
+    assert analyse.dependabot_directive(p)[0] is None
+
+
+def test_a_deleted_closers_reason_is_never_taken_from_an_untrusted_commenter():
+    d = data()
+    p = pr(60, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-01-01T00:00:00Z")
+    p["closedAt"] = "2026-01-02T00:00:00Z"
+    p["comments"] = [trusted("deleted-user", "Fine to ignore.", association="NONE")]
+    d["dependabot_prs"] = [p]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-60")
+    assert found.decided_by == "a deleted account"
+    assert found.reason == "closed without a comment"
+    assert "no_reason" in {t for t, _ in found.triggers}
+
+
+def test_a_merged_lower_version_is_not_reported_as_a_newer_one():
+    d = data()
+    d["dependabot_prs"] = [
+        pr(
+            61,
+            "Bump lib from 1.0.0 to 3.0.0",
+            "CLOSED",
+            "2026-01-01T00:00:00Z",
+            "2026-01-02T00:00:00Z",
+            "carol",
+        ),
+        pr(
+            62,
+            "Bump lib from 1.0.0 to 1.5.0",
+            "MERGED",
+            "2026-02-01T00:00:00Z",
+            "2026-02-02T00:00:00Z",
+            "carol",
+        ),
+    ]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-61")
+    assert "newer_version" not in {t for t, _ in found.triggers}
+
+
+def test_purls_keep_an_unencoded_npm_scope_with_or_without_a_version():
+    assert analyse.parse_purl("pkg:npm/@babel/core") == ("npm", "@babel/core")
+    assert analyse.parse_purl("pkg:npm/%40babel/core@7.0.0") == ("npm", "@babel/core")
+    assert analyse.parse_purl("pkg:maven/org.x/lib@1.0") == ("maven", "org.x:lib")

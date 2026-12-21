@@ -276,6 +276,7 @@ def sync(
 
 PREFIXES = {
     "dependabot-alert-": "dependabot_alerts",
+    "dependabot-auto-dismissed-": "dependabot_alerts",
     "dependabot-package-": "dependabot_alerts",
     "dependabot-pr-": "dependabot_prs",
     "code-scanning-": "code_scanning_alerts",
