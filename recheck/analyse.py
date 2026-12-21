@@ -431,6 +431,9 @@ def dependabot_directive(pr: Json) -> tuple[Json | None, str | None, Json | None
                 _unignore(ignores, m.group(1).lower(), pr)
             elif DEPENDABOT_CLOSE.match(line):
                 close_cmd = c
+            elif (m := DEPENDABOT_COMMAND.match(line)) and m.group(1).lower() == "reopen":
+                close_cmd = None
+                ignores.pop("this", None)
     if not ignores:
         return None, None, close_cmd
     active_ignore, ignore_line = next(reversed(ignores.values()))
