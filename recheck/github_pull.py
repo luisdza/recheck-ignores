@@ -377,6 +377,25 @@ def check_issue_destination(source_repo: str, issues_repo: str) -> str | None:
     return None
 
 
+ASSUMPTIONS_PATH = ".github/recheck-assumptions.json"
+
+
+def shared_assumptions(repo: str) -> Json:
+    """The repository's own assumption definitions, as text; None if it has no such file."""
+    code, out = gh(
+        "api",
+        "-H",
+        "Accept: application/vnd.github.raw+json",
+        f"repos/{repo}/contents/{ASSUMPTIONS_PATH}",
+    )
+    if code == 0:
+        return {"path": ASSUMPTIONS_PATH, "text": out}
+    why = error_message(out)
+    if why == "Not Found":  # the file is optional
+        return {"path": ASSUMPTIONS_PATH, "text": None}
+    return {"unavailable": why}
+
+
 def pull(repo: str) -> Json:
     """Pull every source for one repository; a refused source records why."""
     code, out = gh("api", f"repos/{repo}")
@@ -401,4 +420,5 @@ def pull(repo: str) -> Json:
         "sbom": json.loads(out).get("sbom", {})
         if code == 0
         else {"unavailable": error_message(out)},
+        "shared_assumptions": shared_assumptions(repo),
     }

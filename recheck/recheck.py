@@ -21,16 +21,17 @@ import json
 import math
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 # Before the sibling imports below: keep __pycache__ out of the action folder.
 sys.dont_write_bytecode = True
 
+import assumptions  # noqa: E402
 import github_pull  # noqa: E402
 import issues  # noqa: E402
-from analyse import Json, Policy, analyse, available  # noqa: E402
+from analyse import Json, Policy, analyse, available, when  # noqa: E402
 
 if TYPE_CHECKING:
     from analyse import Decision
@@ -92,6 +93,57 @@ def publication_error(data: Json) -> str | None:
     )
 
 
+def shared_section(data: Json, decisions: list[Decision]) -> list[str]:
+    """Each assumption the repository defines, and every decision resting on it; failed first."""
+    resting: dict[str, list[str]] = {}
+    for d in decisions:
+        for c in d.checks:
+            if c.name not in assumptions.BUILTINS:
+                resting.setdefault(c.name, []).append(d.id)
+    heading = ["", "### Shared assumptions", ""]
+    source = data.get(assumptions.SHARED)
+    if not isinstance(source, dict) or "unavailable" in source:
+        why = source.get("unavailable") if isinstance(source, dict) else "not in this pull"
+        return [*heading, f"`{assumptions.PATH}` could not be read ({why})."] if resting else []
+    try:
+        defined, errors = assumptions.load_shared(source.get("text"))
+    except (TypeError, ValueError) as exc:
+        return [*heading, f"`{assumptions.PATH}` cannot be used: {exc}"]
+    if not (defined or errors or resting):
+        return []
+    rows = _shared_rows(defined, errors, resting, when(data["pulled_at"]).date())
+    return [
+        *heading,
+        "| Assumption | Owner | Expires | Status | Decisions resting on it |",
+        "|---|---|---|---|---|",
+        *[
+            f"| `{name}` | {owner} | {until} | {status} | {len(ids)}: {', '.join(ids) or '-'} |"
+            for _, name, owner, until, status, ids in sorted(rows)
+        ],
+    ]
+
+
+def _shared_rows(
+    defined: dict[str, assumptions.Shared],
+    errors: dict[str, str],
+    resting: dict[str, list[str]],
+    today: date,
+) -> list[tuple[bool, str, str, str, str, list[str]]]:
+    """(holds, name, owner, expires, status, decisions) per assumption; failed ones sort first."""
+    rows = []
+    for name in {*defined, *errors, *resting}:
+        if name in errors:
+            status, owner, until = f"defined wrongly: {errors[name]}", "", ""
+        elif name not in defined:
+            status, owner, until = "not defined", "", ""
+        else:
+            s = defined[name]
+            status = "expired" if s.expires < today else "holds"
+            owner, until = s.owner or "", f"{s.expires:%Y-%m-%d}"
+        rows.append((status == "holds", name, owner, until, status, resting.get(name, [])))
+    return rows
+
+
 def report(data: Json, decisions: list[Decision]) -> str:
     """The Markdown report: what was read, what needs another look, and every decision."""
     flagged = [d for d in decisions if d.triggers]
@@ -126,11 +178,21 @@ def report(data: Json, decisions: list[Decision]) -> str:
             )
         lines.append(f"| {label} | {state} |")
     lines += ["", f"### Needs another look ({len(flagged)} of {len(decisions)} decisions)", ""]
-    lines += [
-        f"- **[{d.id}]({d.url})** {d.subject}: "
-        + "; ".join(f"`{t}` {why}" for t, why in d.triggers)
-        for d in flagged
-    ] or ["No decisions met the review criteria in the available sources."]
+    if not flagged:
+        lines.append("No decisions met the review criteria in the available sources.")
+    for kind, heading in (
+        ("risk_accepted", "Risk accepted: is the reason still true?"),
+        ("untriaged", "Not yet triaged: nobody has decided"),
+    ):
+        if group := [d for d in flagged if d.kind == kind]:
+            lines += [f"#### {heading} ({len(group)})", ""]
+            lines += [
+                f"- **[{d.id}]({d.url})** {d.subject}: "
+                + "; ".join(f"`{t}` {why}" for t, why in d.triggers)
+                for d in group
+            ]
+            lines.append("")
+    lines += shared_section(data, decisions)
     if decisions:
         lines += [
             "",
@@ -173,6 +235,11 @@ def main() -> None:
         help="evidence older than this cannot support an assumption (default: %(default)s)",
     )
     ap.add_argument(
+        "--skip-untriaged",
+        action="store_true",
+        help="leave out alerts nobody has decided about; report and recheck only decisions",
+    )
+    ap.add_argument(
         "--open-issues", action="store_true", help="open, update and close issues with gh"
     )
     ap.add_argument(
@@ -198,6 +265,8 @@ def main() -> None:
         raise SystemExit(refusal)
     policy = Policy(review_days=args.review_days, epss=args.epss, evidence_days=args.evidence_days)
     decisions = analyse(data, policy, checked_at=datetime.now(timezone.utc))
+    if args.skip_untriaged:  # their issues close: they are no longer flagged
+        decisions = [d for d in decisions if d.kind != "untriaged"]
     text = report(data, decisions)
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

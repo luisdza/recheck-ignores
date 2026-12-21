@@ -6,7 +6,7 @@ import analyse
 import assumptions
 import issues
 import recheck
-from sample import data, pr
+from sample import alert, data, pr
 
 LODASH = "dependabot-alert-1"  # dismissed by alice on 2026-05-02, 30 days before the pull
 
@@ -244,3 +244,129 @@ def test_the_report_has_a_state_for_every_decision():
     assert "| Decision | What | Decided by | Since | State | Recorded reason |" in text
     assert "| dependabot-alert-1 | " in text
     assert "| 2026-05-02 | supported | dismissed as not_used: assumes: dev-only |" in text
+
+
+WAF = (
+    '{"waf-blocks-admin": {"description": "The WAF blocks /admin from the internet",'
+    ' "owner": "platform", "expires": "2026-06-30"}}'
+)
+
+
+def with_shared(d, text=WAF):
+    d["shared_assumptions"] = {"path": assumptions.PATH, "text": text}
+    return d
+
+
+def two_behind_the_waf():
+    d = with_shared(data())
+    lodash(d, "Admin only. assumes: waf-blocks-admin")
+    d["dependabot_alerts"].append(
+        alert(
+            8,
+            "express",
+            "dismissed",
+            "2026-05-01T00:00:00Z",
+            dismissed_at="2026-05-10T00:00:00Z",
+            dismissed_by={"login": "bob"},
+            dismissed_reason="tolerable_risk",
+            dismissed_comment="Behind the WAF. assumes: waf-blocks-admin",
+        )
+    )
+    return d
+
+
+def test_a_shared_assumption_holds_as_recorded_until_it_expires():
+    found = decision(two_behind_the_waf())
+    assert found.state == "supported"
+    assert found.triggers == []
+    assert found.checks[0].evidence == (
+        "The WAF blocks /admin from the internet (recorded, owned by platform, until 2026-06-30)"
+    )
+    assert found.shared_with == {"waf-blocks-admin": ["dependabot-alert-8"]}
+
+
+def test_one_expired_control_flags_every_decision_resting_on_it_in_one_run():
+    d = two_behind_the_waf()
+    d["pulled_at"] = "2026-07-01T00:00:00+00:00"
+    resting = [x for x in analyse.analyse(d) if x.id in {LODASH, "dependabot-alert-8"}]
+    assert [x.state for x in resting] == ["review_due", "review_due"]
+    for x in resting:
+        assert (
+            "review_due",
+            (
+                "waf-blocks-admin: recorded, owned by platform, until 2026-06-30, "
+                "now expired: confirm it still holds"
+            ),
+        ) in x.triggers
+    text = recheck.report(d, analyse.analyse(d))
+    assert (
+        "| `waf-blocks-admin` | platform | 2026-06-30 | expired | "
+        "2: dependabot-alert-1, dependabot-alert-8 |"
+    ) in text
+    body = issues.body(resting[0], "owner/site")
+    assert "- `waf-blocks-admin` is also behind: dependabot-alert-8" in body
+
+
+@pytest.mark.parametrize(
+    ("definition", "error"),
+    [
+        ('{"Bad Name": {}}', "names are lowercase letters, digits and hyphens"),
+        ('{"dev-only": {}}', "this name is built in and cannot be redefined"),
+        ('{"waf": "yes"}', "each definition is an object"),
+        ('{"waf": {"expires": "2027-01-01"}}', "description is required"),
+        ('{"waf": {"description": "x", "expires": "soon"}}', "expires is required, as YYYY-MM-DD"),
+        ('{"waf": {"description": "x", "owner": 1, "expires": "2027-01-01"}}', "owner is a string"),
+    ],
+)
+def test_each_wrong_definition_says_what_is_wrong(definition, error):
+    defined, errors = assumptions.load_shared(definition)
+    assert defined == {}
+    assert list(errors.values()) == [error]
+
+
+def test_a_wrongly_defined_assumption_is_unverifiable():
+    d = with_shared(data(), '{"waf": {"description": "x"}}')
+    lodash(d, "assumes: waf")
+    assert decision(d).triggers == [
+        (
+            "assumption_unverifiable",
+            (
+                "waf: defined wrongly in .github/recheck-assumptions.json: "
+                "expires is required, as YYYY-MM-DD"
+            ),
+        )
+    ]
+
+
+def test_a_file_that_will_not_parse_names_the_line():
+    # A bare word, not a trailing comma: Python 3.13 moved where it reports a trailing comma.
+    d = with_shared(data(), '{\n  "waf": {\n    "description": nope\n  }\n}')
+    lodash(d, "assumes: waf")
+    found = decision(d)
+    assert found.state == "unknown"
+    assert found.triggers[0][0] == "evidence_unavailable"
+    assert found.triggers[0][1].startswith(
+        "waf: .github/recheck-assumptions.json could not be read (line 3: "
+    )
+
+
+def test_an_unreadable_file_makes_its_assumptions_unknown_never_supported():
+    d = data()
+    d["shared_assumptions"] = {"unavailable": "Resource not accessible by integration"}
+    lodash(d, "assumes: waf-blocks-admin")
+    assert decision(d).triggers == [
+        (
+            "evidence_unavailable",
+            (
+                "waf-blocks-admin: .github/recheck-assumptions.json could not be read "
+                "(Resource not accessible by integration)"
+            ),
+        )
+    ]
+
+
+def test_a_saved_pull_from_before_shared_assumptions_cannot_support_them():
+    d = data()
+    del d["shared_assumptions"]
+    lodash(d, "assumes: waf-blocks-admin")
+    assert triggers(decision(d)) == {"evidence_unavailable"}

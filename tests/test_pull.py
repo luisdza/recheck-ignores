@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 import github_pull
 
 
@@ -129,3 +131,19 @@ def test_the_issue_destination_is_checked_with_the_issues_token_too(monkeypatch)
     monkeypatch.setattr(github_pull, "gh", fake_gh)
     monkeypatch.setenv("ISSUES_TOKEN", ISSUES_TOKEN)
     assert github_pull.check_issue_destination("owner/source", "owner/tracker") is None
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        ((0, '{"waf": {}}'), {"path": ".github/recheck-assumptions.json", "text": '{"waf": {}}'}),
+        (
+            (1, '{"message": "Not Found"}'),
+            {"path": ".github/recheck-assumptions.json", "text": None},
+        ),
+        ((1, '{"message": "Bad credentials"}'), {"unavailable": "Bad credentials"}),
+    ],
+)
+def test_the_shared_assumptions_file_is_optional(monkeypatch, result, expected):
+    monkeypatch.setattr(github_pull, "gh", lambda *_, **__: result)
+    assert github_pull.shared_assumptions("owner/site") == expected

@@ -4,6 +4,8 @@ New finding: open an issue. Its details change: edit it, and comment only if tha
 not ages or EPSS scores drifting. It is no longer flagged (fixed, or decided again): comment
 and close it. Issues from a source that could not be read this run are left alone, so a
 missing permission never closes anything. Duplicates from overlapping runs are closed.
+
+Each issue keeps a short history: one dated line each time its news changed, saying what changed.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import re
 import subprocess
 from collections import defaultdict
 from collections.abc import Callable
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
@@ -22,7 +25,21 @@ if TYPE_CHECKING:
     from analyse import Decision
 
 LABEL = "security-recheck"
+KIND_LABELS = {  # kind -> (label, colour, description); namespaced so no existing label is reused
+    "risk_accepted": (
+        "recheck: risk accepted",
+        "D93F0B",
+        "Someone decided not to fix this; its reason is being rechecked",
+    ),
+    "untriaged": ("recheck: untriaged", "FBCA04", "Left open: nobody has decided about it yet"),
+}
+KINDS = {"risk_accepted": "risk accepted", "untriaged": "not yet triaged"}
 MARKER = re.compile(r"<!-- recheck: (\S+) (\S+) -->")
+HISTORY = re.compile(
+    r"^- (\d{4}-\d{2}-\d{2}): `([a-z_]+)`(?:, triggered by ((?:`[a-z_]+`(?:, )?)+))?"
+    r" \((?:opened|history starts|details changed|(?:(?:was|new|cleared) `[a-z_]+`(?:; )?)+)\)$"
+)
+HISTORY_KEPT = 20  # the newest lines kept, so a long-lived issue's body stays small
 STATE = re.compile(r"<!-- recheck-state: ([0-9a-f]+) -->")
 # Trigger text that changes from run to run without anything having happened: ages in days
 # and EPSS scores. A change in these alone refreshes an issue without notifying anyone.
@@ -56,7 +73,7 @@ def title(d: Decision) -> str:
     return f"[{d.id}] {subject}: {', '.join(sorted({t for t, _ in d.triggers}))}"[:250]
 
 
-def body(d: Decision, repo: str) -> str:
+def body(d: Decision, repo: str, history: list[str] | None = None) -> str:
     """The issue body, with the marker that ties the issue to its decision."""
     who = (
         f"{safe_markdown(d.decided_by)}, {d.decided_at:%Y-%m-%d}"
@@ -91,6 +108,7 @@ def body(d: Decision, repo: str) -> str:
             "",
             f"- Recorded by: {who}",
             f"- Recorded reason or status: {reason}",
+            f"- Kind: {KINDS[d.kind]}",
             f"- State: `{d.state}`",
             "",
             *assumption_lines(d),
@@ -105,8 +123,47 @@ def body(d: Decision, repo: str) -> str:
             action,
             "",
             "This issue closes after a later run finds no triggers, if the source is available.",
+            *(["", "### History", "", *history[-HISTORY_KEPT:]] if history else []),
         ]
     )
+
+
+def kind_label_changes(issue: Issue, d: Decision) -> list[str]:
+    """The `gh issue edit` flags that give an issue its decision's kind label, and only that."""
+    has = {str(label.get("name")) for label in issue.get("labels") or [] if isinstance(label, dict)}
+    want = KIND_LABELS[d.kind][0]
+    flags = [] if want in has else ["--add-label", want]
+    for label, _, _ in KIND_LABELS.values():
+        if label != want and label in has:
+            flags += ["--remove-label", label]
+    return flags
+
+
+def parse_history(issue_body: str) -> list[str]:
+    """The history lines recheck wrote in an issue, oldest first; anything else is ignored."""
+    lines, inside = [], False
+    for line in issue_body.splitlines():
+        if line.startswith("### "):
+            inside = line == "### History"
+        elif inside and HISTORY.match(line):
+            lines.append(line)
+    return lines
+
+
+def history_line(d: Decision, today: date, before: str | None) -> str:
+    """One dated line: the decision's state and triggers, and what changed since `before`."""
+    names = sorted({t for t, _ in d.triggers})
+    line = f"- {today:%Y-%m-%d}: `{d.state}`"
+    if names:
+        line += ", triggered by " + ", ".join(f"`{t}`" for t in names)
+    m = HISTORY.match(before or "")
+    if m is None:
+        return line + (" (opened)" if before is None else " (history starts)")
+    was_state, was = m.group(2), set(re.findall(r"`([a-z_]+)`", m.group(3) or ""))
+    changes = [f"was `{was_state}`"] if was_state != d.state else []
+    changes += [f"new `{t}`" for t in names if t not in was]
+    changes += [f"cleared `{t}`" for t in sorted(was - set(names))]
+    return line + (f" ({'; '.join(changes)})" if changes else " (details changed)")
 
 
 def assumption_lines(d: Decision) -> list[str]:
@@ -116,6 +173,10 @@ def assumption_lines(d: Decision) -> list[str]:
             "### Assumptions",
             "",
             *[f"- `{c.name}`: {c.status}, {safe_markdown(c.evidence)}" for c in d.checks],
+            *[
+                f"- `{name}` is also behind: {', '.join(others)}"
+                for name, others in d.shared_with.items()
+            ],
             "",
         ]
     if d.decided_by is None:
@@ -188,7 +249,7 @@ def paginated_open_issues(gh: Gh, issues_repo: str) -> list[Issue]:
                 "--label",
                 LABEL,
                 "--json",
-                "number,title,body",
+                "number,title,body,labels",
                 "--limit",
                 str(ISSUE_LIST_LIMIT),
             ]
@@ -218,34 +279,47 @@ def paginated_open_issues(gh: Gh, issues_repo: str) -> list[Issue]:
         if "pull_request" not in i:
             merged.setdefault(
                 str(i["number"]),
-                {"number": i["number"], "title": i.get("title") or "", "body": i.get("body") or ""},
+                {
+                    "number": i["number"],
+                    "title": i.get("title") or "",
+                    "body": i.get("body") or "",
+                    "labels": i.get("labels") or [],
+                },
             )
     return list(merged.values())
 
 
-def sync(
+def sync(  # noqa: PLR0913 - gh and today are seams for tests
     decisions: list[Decision],
     repo: str,
     issues_repo: str,
     loaded_sources: set[str],
     gh: Gh = run_gh,
+    *,
+    today: date | None = None,
 ) -> dict[str, list[str]]:
     """Open, update and close issues so there is one open per flagged decision."""
+    today = today or datetime.now(timezone.utc).date()
     flagged = {d.id: d for d in decisions if d.triggers}
-    gh(
-        [
-            "label",
-            "create",
-            LABEL,
-            "-R",
-            issues_repo,
-            "--force",
-            "--color",
-            "B60205",
-            "--description",
-            "A security decision whose reason may no longer hold",
-        ]
-    )
+    labels = [
+        (LABEL, "B60205", "A security decision whose reason may no longer hold"),
+        *KIND_LABELS.values(),
+    ]
+    for name, colour, about in labels:
+        gh(
+            [
+                "label",
+                "create",
+                name,
+                "-R",
+                issues_repo,
+                "--force",
+                "--color",
+                colour,
+                "--description",
+                about,
+            ]
+        )
     done: dict[str, list[str]] = {
         "opened": [],
         "updated": [],
@@ -266,20 +340,29 @@ def sync(
                     "--title",
                     title(d),
                     "--body",
-                    body(d, repo),
+                    body(d, repo, [history_line(d, today, None)]),
                     "--label",
                     LABEL,
+                    "--label",
+                    KIND_LABELS[d.kind][0],
                 ]
             )
             done["opened"].append(ex_id)
-        elif current["title"] != title(d) or current.get("body") != body(d, repo):
-            # A comment, which notifies, is kept for real news; an edit notifies no one, so ages
-            # and EPSS scores stay current without noise. The comment goes first: the edit
-            # stores the new fingerprint, so if the comment fails, the next run tries again.
+            continue
+        # A comment, which notifies, is kept for real news; an edit notifies no one, so ages
+        # and EPSS scores stay current without noise. The comment goes first: the edit stores
+        # the new fingerprint and history, so if the comment fails, the next run tries again.
+        history = parse_history(current.get("body") or "")
+        news = worth_a_comment(current, d)
+        if news:
+            history.append(history_line(d, today, history[-1] if history else ""))
+        text = body(d, repo, history)
+        relabel = kind_label_changes(current, d)
+        if current["title"] != title(d) or current.get("body") != text or relabel:
             n = str(current["number"])
-            if worth_a_comment(current, d):
-                news = "The review details changed.\n\n" + body(d, repo)
-                gh(["issue", "comment", n, "-R", issues_repo, "--body", news])
+            if news:
+                comment = "The review details changed.\n\n" + text
+                gh(["issue", "comment", n, "-R", issues_repo, "--body", comment])
                 done["commented"].append(ex_id)
             gh(
                 [
@@ -291,7 +374,8 @@ def sync(
                     "--title",
                     title(d),
                     "--body",
-                    body(d, repo),
+                    text,
+                    *relabel,
                 ]
             )
             done["updated"].append(ex_id)

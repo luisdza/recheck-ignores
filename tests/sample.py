@@ -198,6 +198,7 @@ DATA = {
             "validity": "inactive",
         },
     ],
+    "shared_assumptions": {"path": ".github/recheck-assumptions.json", "text": None},
     "sbom": {
         "packages": [
             {"name": "npm:typescript", "versionInfo": "5.0.0"},

@@ -229,6 +229,12 @@ class Decision:
     packages: list[tuple[str, str]] = field(default_factory=list)  # (ecosystem, name) held back
     prs: list[Json] = field(default_factory=list)  # the pull requests behind it, oldest first
     checks: list[Check] = field(default_factory=list)  # the assumptions its reason names, tested
+    shared_with: dict[str, list[str]] = field(default_factory=dict)  # assumption -> other decisions
+
+    @property
+    def kind(self) -> str:
+        """risk_accepted: a person or a rule decided not to fix it; untriaged: nobody decided."""
+        return "risk_accepted" if self.decided_by else "untriaged"
 
     @property
     def state(self) -> str:
@@ -396,9 +402,10 @@ def _lookup_installed(installed: dict[str, str], ecosystem: str, name: str) -> s
 
 def available(data: Json, source: str) -> bool:
     """Whether a source was read in this pull, rather than refused or missing."""
-    return isinstance(data.get(source), list) or (
-        source == "sbom" and "packages" in data.get(source, {})
-    )
+    value = data.get(source)
+    if source == assumptions.SHARED:
+        return isinstance(value, dict) and "unavailable" not in value
+    return isinstance(value, list) or (source == "sbom" and "packages" in (value or {}))
 
 
 def _is_bot_comment(comment: Json) -> bool:
@@ -1105,9 +1112,17 @@ def analyse(
         + secret_scanning(rules, source("secret_scanning_alerts"))
     )
     evidence = read_evidence(data, rules, installed, checked_at or rules.now)
+    resting_on: defaultdict[str, list[str]] = defaultdict(list)
     for d in decisions:
         d.checks = assumptions.check(d.reason, d, evidence)
         d.triggers += [(c.trigger, f"{c.name}: {c.evidence}") for c in d.checks if c.trigger]
+        for c in d.checks:
+            if c.name not in assumptions.BUILTINS:
+                resting_on[c.name].append(d.id)
+    for d in decisions:  # one failing control flags every decision resting on it
+        for c in d.checks:
+            if others := [i for i in resting_on.get(c.name, []) if i != d.id]:
+                d.shared_with[c.name] = others
     return decisions
 
 
@@ -1123,6 +1138,13 @@ def read_evidence(
             why = value.get("unavailable") if isinstance(value, dict) else None
             unavailable[name] = str(why or "not in this pull")
     read_at = dict.fromkeys(assumptions.LABELS, pulled_at)
+    shared: dict[str, assumptions.Shared] = {}
+    shared_errors: dict[str, str] = {}
+    if available(data, assumptions.SHARED):
+        try:
+            shared, shared_errors = assumptions.load_shared(data[assumptions.SHARED].get("text"))
+        except (TypeError, ValueError) as exc:  # a file that won't parse defines nothing
+            unavailable[assumptions.SHARED] = str(exc)
     sbom = data.get("sbom")
     if isinstance(sbom, dict):  # the SBOM says when GitHub generated it
         created = ts(str((sbom.get("creationInfo") or {}).get("created") or "") or None)
@@ -1136,4 +1158,6 @@ def read_evidence(
         installed=lambda eco, name: _lookup_installed(installed, eco, name),
         alerts_for=lambda eco, name: rules.advisories.get(_pkg_key(eco or None, name), []),
         epss=epss,
+        shared=shared,
+        shared_errors=shared_errors,
     )

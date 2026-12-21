@@ -68,6 +68,11 @@ in the dismissal or closing comment, and each run tests it against what GitHub r
 Only used by the test suite. assumes: dev-only
 ```
 
+The shortest demonstration is a test: [an exception granted for 90 days is invalidated on day
+two](tests/test_assumptions.py), when the package it covers becomes a runtime dependency
+(`test_a_90_day_exception_is_invalidated_on_day_two`). Another shows one expired control
+flagging every decision resting on it in a single run.
+
 | Assumption | Holds while | Can be named on |
 |---|---|---|
 | `dev-only` | every alert for the package is development-scoped; for a held-back update with no alert, Dependabot titles it `(deps-dev)` | Dependabot alerts and held-back updates |
@@ -77,7 +82,28 @@ Only used by the test suite. assumes: dev-only
 | `secret-inactive` | GitHub's validity check says the secret no longer works | secret scanning alerts |
 
 Name several with commas: `assumes: dev-only, no-fix`. Dependabot alert comments are limited to
-280 characters, so the names are short. Each decision then has a state:
+280 characters, so the names are short.
+
+**Shared assumptions.** When many exceptions rest on one compensating control, define it once in
+`.github/recheck-assumptions.json` in the repository being checked, and name it like a built-in:
+
+```json
+{
+  "waf-blocks-admin": {
+    "description": "The WAF blocks /admin from the internet",
+    "owner": "platform-team",
+    "expires": "2027-03-31"
+  }
+}
+```
+
+recheck cannot test a control, so each one needs an `expires` date: until then it counts as
+supported, as recorded; after it, every decision that names it is `review_due` in the same run.
+The report lists each shared assumption with every decision resting on it, and each issue names
+the other decisions that share its assumption. A definition that is wrong, or a file that will not
+parse, is reported with the reason (and the line); its assumptions are never counted as supported.
+
+Each decision then has a state:
 
 | State | Means |
 |---|---|
@@ -90,6 +116,18 @@ The first state that applies, in that order, is the one shown in the report and 
 assumption is never supported by evidence that could not be read, or that is older than
 `--evidence-days` (default 7) when the run checks it. A saved pull checked again later is judged
 as of that later day.
+
+## Accepted risk, or not yet triaged
+
+Two different things can need a look, and recheck keeps them apart in the report and the issues:
+
+- **Risk accepted:** a person, or an auto-triage rule, decided not to fix it. The question is
+  whether the reason still holds. Issues are labelled `recheck: risk accepted`.
+- **Not yet triaged:** an alert was left open and nobody has decided about it. The question is
+  what to decide. Issues are labelled `recheck: untriaged`.
+
+Other tools already remind people about open alerts. To recheck only decisions, set the
+`untriaged` input to `false`; issues for untriaged alerts then close on the next run.
 
 ## What asks for another look
 
@@ -128,6 +166,9 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 - when review details change, the issue is updated and a comment records the current details;
   ages and EPSS scores are kept current by editing the issue, which notifies no one, so a daily
   run does not comment just because a day passed
+- each issue keeps a short history: a dated line for each change of news, giving the state, the
+  triggers and what changed, such as `(was unknown; new assumption_contradicted)`; the newest 20
+  lines are kept
 - a second issue for the same decision, from overlapping runs, is closed as a duplicate
 - once nothing is flagged (the alert was fixed, or someone made a fresh decision), the issue is closed
   with a comment
@@ -145,6 +186,7 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 | `open-issues` | `true` | anything else only writes the report |
 | `review-days` | `90` | recheck every explicit decision after this many days |
 | `epss` | `0.1` | EPSS probability that counts as likely exploitation |
+| `untriaged` | `true` | anything else leaves out alerts nobody has decided about |
 | `evidence-days` | `7` | evidence older than this cannot support a named assumption |
 
 The action rejects review and evidence windows that are not positive whole numbers, and EPSS values outside `0` to `1`.

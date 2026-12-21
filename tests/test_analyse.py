@@ -287,13 +287,13 @@ def test_report_warns_when_coverage_is_partial_or_absent():
     assert "Every decision's reason still holds" not in text
 
 
-def run_saved(tmp_path, pull, **env):
+def run_saved(tmp_path, pull, *args, **env):
     """Run the command line on a saved pull, outside any real workflow run unless env says."""
     saved = tmp_path / "owner__site.json"
     saved.write_text(json.dumps(pull), encoding="utf-8")
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_"))}
     return subprocess.run(  # noqa: S603 -- this repository's own script, with this interpreter
-        [sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(saved)],
+        [sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(saved), *args],
         capture_output=True,
         text=True,
         check=False,
@@ -555,3 +555,18 @@ def test_an_older_sha_merged_after_the_hold_does_not_end_it():
     )
     d["dependabot_prs"] = [held_sha_pr(), older]
     assert "dependabot-pr-70" in flagged(d)
+
+
+def test_the_report_separates_accepted_risk_from_alerts_nobody_triaged():
+    text = recheck.report(data(), analyse.analyse(data()))
+    accepted = text.index("#### Risk accepted: is the reason still true? (4)")
+    untriaged = text.index("#### Not yet triaged: nobody has decided (1)")
+    assert accepted < text.index("dependabot-alert-2") < untriaged
+    assert untriaged < text.index("dependabot-package-npm-tar")
+
+
+def test_untriaged_alerts_can_be_left_out(tmp_path):
+    out = run_saved(tmp_path, data(), "--skip-untriaged").stdout
+    assert "### Needs another look (4 of 6 decisions)" in out
+    assert "Not yet triaged" not in out
+    assert "dependabot-package-npm-tar" not in out
