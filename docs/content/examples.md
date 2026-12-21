@@ -8,6 +8,7 @@ group = "Thinking it through"
 
 ## On this page
 
+- How the examples on this page are kept true to the code.
 - Example 1: an exception found to be wrong on day two.
 - Example 2: a shared control expires, and two decisions are flagged at once.
 - Example 3: a held-back major version, and the two ways to resolve it.
@@ -24,9 +25,24 @@ group = "Thinking it through"
 
 Each example starts from the sample data the tests use, `tests/sample.py`, for the fictional
 repository `owner/site`, pulled on 2026-06-01. It changes one thing, runs the real code, and shows
-the result: the decision, its triggers and state, and the report lines or issue body. The outputs
-on this page were produced by the code, not written by hand. Where a test proves the same
-behaviour, it is named.
+the result: the decision, its triggers and state, and the report lines or issue body. Every output
+on this page is produced by the code, and the docs build fails if one no longer matches. Where a
+test proves the same behaviour, it is named.
+
+## How these examples are kept true
+
+Every block of output on this page is generated. A line such as `<!-- generated: ex1-day0 -->`,
+hidden on the site, comes before each one. On every pull request, the docs build runs each
+example through the code again, with `docs/check/doc_examples.py`, and fails if a block differs
+from what the code produces now. To update the blocks after a deliberate change, run
+`python docs/check/check_docs.py --write`.
+
+The decision blocks use one plain layout, not the code's own output format:
+
+- the first line is the decision's ID and subject;
+- then who decided it and when, and its kind;
+- then the recorded reason, each named assumption with its result, and the state;
+- then each trigger with its explanation, or `triggers: none`.
 
 ## Example 1: an exception found to be wrong on day two
 
@@ -35,9 +51,11 @@ behaviour, it is named.
 
 **Day 0, the same day:**
 
+<!-- generated: ex1-day0 -->
 ```text
 dependabot-alert-1  lodash (CVE-2026-0001, high)
   decided by alice on 2026-06-01, risk accepted
+  reason: dismissed as not_used: Only used by the test suite. assumes: dev-only
   dev-only: supported, every alert for it is development-scoped
   state: supported
   triggers: none
@@ -47,19 +65,26 @@ No issue opens: the decision has no triggers.
 
 **Day 2, 2026-06-03:** lodash is now a runtime dependency.
 
+<!-- generated: ex1-day2 -->
 ```text
 dependabot-alert-1  lodash (CVE-2026-0001, high)
+  decided by alice on 2026-06-01, risk accepted
+  reason: dismissed as not_used: Only used by the test suite. assumes: dev-only
   dev-only: contradicted, lodash is a runtime dependency (GHSA-1)
   state: contradicted
   trigger: assumption_contradicted  dev-only: lodash is a runtime dependency (GHSA-1)
 ```
 
-An issue opens, 88 days before the 90-day review was due. Its title and body:
+An issue opens, 88 days before the 90-day review was due. Its title:
 
+<!-- generated: ex1-title -->
 ```text
 [dependabot-alert-1] lodash (CVE-2026-0001, high): assumption_contradicted
 ```
 
+Its body:
+
+<!-- generated: ex1-issue -->
 ```markdown
 <!-- recheck: owner/site dependabot-alert-1 -->
 <!-- recheck-state: 7c6ba591081a2426 -->
@@ -108,9 +133,27 @@ This issue closes after a later run finds no triggers, if the source is availabl
 Two dismissals name it: alice's on lodash (`Admin only. assumes: waf-blocks-admin`) and bob's on
 express (`Behind the WAF. assumes: waf-blocks-admin`).
 
-**Pulled on 2026-06-01, before it expires:** both decisions are `supported`, with no triggers. The
-report's shared-assumptions table:
+**Pulled on 2026-06-01, before it expires:** both decisions are `supported`, with no triggers.
 
+<!-- generated: ex2-before -->
+```text
+dependabot-alert-1  lodash (CVE-2026-0001, high)
+  decided by alice on 2026-05-02, risk accepted
+  reason: dismissed as not_used: Admin only. assumes: waf-blocks-admin
+  waf-blocks-admin: supported, The WAF blocks /admin from the internet (recorded, owned by platform, until 2026-06-30)
+  state: supported
+  triggers: none
+dependabot-alert-8  express (CVE-2026-0008, high)
+  decided by bob on 2026-05-10, risk accepted
+  reason: dismissed as tolerable_risk: Behind the WAF. assumes: waf-blocks-admin
+  waf-blocks-admin: supported, The WAF blocks /admin from the internet (recorded, owned by platform, until 2026-06-30)
+  state: supported
+  triggers: none
+```
+
+The report's shared-assumptions table:
+
+<!-- generated: ex2-before-table -->
 ```markdown
 | Assumption | Owner | Expires | Status | Decisions resting on it |
 |---|---|---|---|---|
@@ -119,22 +162,33 @@ report's shared-assumptions table:
 
 **Pulled on 2026-07-01, after it expired:** both decisions change in the same run.
 
+<!-- generated: ex2-after -->
 ```text
-dependabot-alert-1  waf-blocks-admin: supported, recorded, owned by platform, until 2026-06-30,
-                    now expired: confirm it still holds
+dependabot-alert-1  lodash (CVE-2026-0001, high)
+  decided by alice on 2026-05-02, risk accepted
+  reason: dismissed as not_used: Admin only. assumes: waf-blocks-admin
+  waf-blocks-admin: supported, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
   state: review_due
-dependabot-alert-8  (the same)
+  trigger: review_due  waf-blocks-admin: recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
+dependabot-alert-8  express (CVE-2026-0008, high)
+  decided by bob on 2026-05-10, risk accepted
+  reason: dismissed as tolerable_risk: Behind the WAF. assumes: waf-blocks-admin
+  waf-blocks-admin: supported, recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
   state: review_due
+  trigger: review_due  waf-blocks-admin: recorded, owned by platform, until 2026-06-30, now expired: confirm it still holds
 ```
 
+<!-- generated: ex2-after-table -->
 ```markdown
 | Assumption | Owner | Expires | Status | Decisions resting on it |
 |---|---|---|---|---|
 | `waf-blocks-admin` | platform | 2026-06-30 | expired | 2: dependabot-alert-1, dependabot-alert-8 |
 ```
 
-Each issue names the other decision in its Assumptions section:
+Each issue names the other decision in its Assumptions section. The issue for
+`dependabot-alert-8`:
 
+<!-- generated: ex2-issue-assumptions -->
 ```markdown
 ### Assumptions
 
@@ -155,39 +209,61 @@ later date. On the next run, both decisions are `supported` again and both issue
 Dependabot opens #11, `Bump typescript from 5.0.0 to 6.1.0`. The SBOM shows typescript 5.0.0
 installed.
 
-**The result:**
+**The result:** the state is `unknown`, because the reason names no assumption.
 
+<!-- generated: ex3-result -->
 ```text
 dependabot-pr-10  typescript held at 5.0.0, not 6.0.0
   decided by carol on 2026-04-02, risk accepted
   reason: Breaks the build.
-  state: unknown (the reason names no assumption)
+  state: unknown
   trigger: newer_version  Dependabot #11 proposes 6.1.0
 ```
 
-The issue's title is `[dependabot-pr-10] typescript held at 5.0.0, not 6.0.0: newer_version`.
+The issue's title, which an earlier run opened as issue #7:
+
+<!-- generated: ex3-title -->
+```text
+[dependabot-pr-10] typescript held at 5.0.0, not 6.0.0: newer_version
+```
 
 **Resolution A: hold again, with a reason.** On 2026-06-02, carol closes #11 with the comment
 `6.x still breaks the build; migrating in Q3.` On the next run:
 
-- #10 is no longer a decision: for each package, only the newest held-back pull request counts.
-- #11 is the decision on record: `typescript held at 5.0.0, not 6.1.0`, by carol, with her reason,
-  and no triggers.
-- The issue for `dependabot-pr-10` closes, with
-  `Nothing is flagged any more: it was fixed, or decided again recently. Closing.`
+<!-- generated: ex3-resolution-a -->
+```text
+dependabot-pr-10  not a decision
+dependabot-pr-11  typescript held at 5.0.0, not 6.1.0
+  decided by carol on 2026-06-02, risk accepted
+  reason: 6.x still breaks the build; migrating in Q3.
+  state: unknown
+  triggers: none
+issue #7: closed, with the comment: Nothing is flagged any more: it was fixed, or decided again recently. Closing.
+```
 
-**Resolution B: upgrade.** On 2026-06-02, #11 is merged. On the next run, the hold has ended,
-because a later pull request was merged past 6.0.0. Neither #10 nor #11 is a decision, and the
-issue for `dependabot-pr-10` closes with the same comment.
+- #10 is no longer a decision: for each package, only the newest held-back pull request counts.
+- #11 is the decision on record, with carol's reason and no triggers, so it needs no issue.
+- The issue for `dependabot-pr-10` closes.
+
+**Resolution B: upgrade.** On 2026-06-02, #11 is merged. On the next run:
+
+<!-- generated: ex3-resolution-b -->
+```text
+dependabot-pr-10  not a decision
+dependabot-pr-11  not a decision
+issue #7: closed, with the comment: Nothing is flagged any more: it was fixed, or decided again recently. Closing.
+```
+
+The hold has ended, because a later pull request was merged past 6.0.0. Neither #10 nor #11 is a
+decision, and the issue closes with the same comment.
 
 When Dependabot proposes 7.0.0 after resolution A, `newer_version` fires again. That is intended:
 each new release asks whether the reason still holds.
 
 **Proof:**
 [`test_a_held_back_update_reopens_when_a_newer_version_is_proposed`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_analyse.py)
-for the trigger. **Not verified** by a test: the two resolutions. They were run with the code for
-this page; [issue #37](https://github.com/luisdza/recheck-ignores/issues/37) plans checks that would
-keep them in step.
+for the trigger. No test covers the two resolutions; the generated blocks above are checked on
+every docs build instead.
 
 ## Example 4: a critical alert nobody has decided about
 
@@ -196,16 +272,20 @@ EPSS score of 42%; and GHSA-7, low, opened 2026-05-30. No pull request would fix
 
 **The result:**
 
+<!-- generated: ex4-result -->
 ```text
 dependabot-package-npm-tar  tar: 2 open alerts, worst critical
   decided by nobody, untriaged
   reason: open; no matching pull request identified; all fixed by 9.0.0
+  state: unknown
   trigger: past_due  GHSA-4 is critical and open 20 days; the limit is 7
   trigger: elevated_exploitation_probability  GHSA-4: EPSS 42% chance of exploitation in 30 days
 ```
 
-The report puts it in a different group from decisions someone made:
+The report puts it in a different group from decisions someone made. The first group is cut to
+one line here:
 
+<!-- generated: ex4-report -->
 ```markdown
 #### Risk accepted: is the reason still true? (4)
 
@@ -229,11 +309,23 @@ and
 ## Example 5: a source that cannot be read
 
 **The input.** alice's dismissal of `js/sql-injection` in `src/db.js` is 151 days old, so
-`code-scanning-20` is flagged with `review_due`, and has an open issue. In today's run, GitHub
-refuses the code scanning alerts: `Code scanning is not enabled for this repository`.
+`code-scanning-20` is flagged, and an earlier run opened issue #9 for it:
+
+<!-- generated: ex5-before -->
+```text
+code-scanning-20  js/sql-injection in src/db.js (high)
+  decided by alice on 2026-01-01, risk accepted
+  reason: dismissed as false positive: Input is a constant.
+  state: unknown
+  trigger: review_due  decided 151 days ago; decisions are rechecked every 90 days
+```
+
+In today's run, GitHub refuses the code scanning alerts:
+`Code scanning is not enabled for this repository`.
 
 **The report's coverage section:**
 
+<!-- generated: ex5-coverage -->
 ```markdown
 **Coverage: 4 of 5 sources checked.**
 
@@ -248,9 +340,16 @@ refuses the code scanning alerts: `Code scanning is not enabled for this reposit
 | Dependency graph (SBOM) | 2 packages |
 ```
 
-**The issue for `code-scanning-20`** is neither edited nor closed. The run found no code scanning
-decisions, but that is because it could not look, not because they were resolved. Closing the issue
-would wrongly say the decision no longer needs a look.
+**What happens to issue #9:**
+
+<!-- generated: ex5-sync -->
+```text
+code-scanning-20  not a decision in this run
+issue #9: left as it was (not edited, commented on or closed)
+```
+
+The run found no code scanning decisions, but that is because it could not look, not because they
+were resolved. Closing the issue would wrongly say the decision no longer needs a look.
 
 **Proof:**
 [`test_never_closes_an_issue_whose_source_could_not_be_read`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_issues.py)

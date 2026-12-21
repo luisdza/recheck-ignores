@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
+<p class="eyebrow">Documentation / Overview</p>
 <h1>{{ section.title }}</h1>
+<p class="lead">{{ config.description }}</p>
 {{ section.content | safe }}
 <footer class="page">
   {% if section.pages | length > 0 %}{% set next = section.pages | first %}
@@ -9,3 +11,4 @@
   <p><a href="{{ config.extra.edit_url }}_index.md">Edit this page on GitHub</a></p>
 </footer>
 {% endblock content %}
+{% block toc %}{% set headings = section.toc %}{% include "toc.html" %}{% endblock toc %}

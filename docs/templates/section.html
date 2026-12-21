@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ section.title }} | {{ config.title }}{% endblock title %}
 {% block content %}
+<p class="eyebrow">{{ section.extra.group | default(value="Documentation") }}</p>
 <h1>{{ section.title }}</h1>
 {{ section.content | safe }}
 <footer class="page">
@@ -10,3 +11,4 @@
   <p><a href="{{ config.extra.edit_url }}{{ section.relative_path }}">Edit this page on GitHub</a></p>
 </footer>
 {% endblock content %}
+{% block toc %}{% set headings = section.toc %}{% include "toc.html" %}{% endblock toc %}

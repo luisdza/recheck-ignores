@@ -1,0 +1,19 @@
+  {% set home = get_section(path="_index.md") %}
+  <ul>
+    <li><a href="{{ home.permalink }}"{% if current_path == "/" %} aria-current="page"{% endif %}>Home</a></li>
+    {% for p in home.pages %}{% if not p.extra.group %}
+    <li><a href="{{ p.permalink }}"{% if current_path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+    {% endif %}{% endfor %}
+  </ul>
+  {% for group in config.extra.groups %}
+  <p class="group">{{ group }}</p>
+  <ul>
+    {% for p in home.pages %}{% if p.extra.group == group %}
+    <li><a href="{{ p.permalink }}"{% if current_path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+    {% endif %}{% endfor %}
+    {% for path in home.subsections %}{% set s = get_section(path=path) %}{% if s.extra.group == group %}
+    <li><a href="{{ s.permalink }}"{% if s.path in current_path %} aria-current="page"{% endif %}>{{ s.title }}</a></li>
+    {% endif %}{% endfor %}
+  </ul>
+  {% endfor %}
+

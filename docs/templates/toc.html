@@ -1,0 +1,10 @@
+{% if headings | length > 0 %}
+<aside class="toc" aria-label="In this article">
+  <p class="toc-title">In this article</p>
+  <ul>
+    {% for heading in headings %}{% if heading.level == 2 and heading.id != "on-this-page" %}
+    <li><a href="{{ heading.permalink }}">{{ heading.title }}</a></li>
+    {% endif %}{% endfor %}
+  </ul>
+</aside>
+{% endif %}
