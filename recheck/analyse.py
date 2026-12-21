@@ -823,12 +823,15 @@ def _rationale(p: Json, login: str | None) -> str | None:
     """The decider's last trusted comment (else review) with something besides bot commands."""
     if not login:
         return None  # a deleted account: never match it against another login
+    # GitHub let the closer close the PR, which needs triage access, so their own words count
+    # even when the token cannot see why: a private org member shows as CONTRIBUTOR or NONE.
+    closer = closed_by_person(p) and login == p.get("closedBy")
     for items in (_sorted_comments(p), p.get("reviews") or []):
         said = [
             cleaned
             for c in items
             if c.get("author") == login
-            and _is_trusted_human(c, p)
+            and ((closer and not _is_bot_comment(c)) or _is_trusted_human(c, p))
             and (cleaned := _strip_dependabot_commands(c.get("body") or ""))
         ]
         if said:

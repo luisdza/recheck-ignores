@@ -377,6 +377,22 @@ def test_a_deleted_closers_reason_is_never_taken_from_an_untrusted_commenter():
     assert "no_reason" in {t for t, _ in found.triggers}
 
 
+def test_the_closers_reason_counts_when_their_org_membership_is_private():
+    # The workflow's token sees a private org member as CONTRIBUTOR, not MEMBER.
+    d = data()
+    p = pr(63, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-01-01T00:00:00Z", None, "carol")
+    p["closedAt"] = "2026-01-02T00:00:00Z"
+    p["comments"] = [
+        trusted("mallory", "Not needed.", association="CONTRIBUTOR"),
+        trusted("carol", "Breaks the build; holding.", association="CONTRIBUTOR"),
+    ]
+    d["dependabot_prs"] = [p]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-63")
+    assert found.decided_by == "carol"
+    assert found.reason == "Breaks the build; holding."
+    assert "no_reason" not in {t for t, _ in found.triggers}
+
+
 def test_a_merged_lower_version_is_not_reported_as_a_newer_one():
     d = data()
     d["dependabot_prs"] = [
