@@ -68,6 +68,11 @@ in the dismissal or closing comment, and each run tests it against what GitHub r
 Only used by the test suite. assumes: dev-only
 ```
 
+The shortest demonstration is a test: [an exception granted for 90 days is invalidated on day
+two](tests/test_assumptions.py), when the package it covers becomes a runtime dependency
+(`test_a_90_day_exception_is_invalidated_on_day_two`). Another shows one expired control
+flagging every decision resting on it in a single run.
+
 | Assumption | Holds while | Can be named on |
 |---|---|---|
 | `dev-only` | every alert for the package is development-scoped; for a held-back update with no alert, Dependabot titles it `(deps-dev)` | Dependabot alerts and held-back updates |
