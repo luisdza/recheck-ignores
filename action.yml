@@ -1,0 +1,55 @@
+name: Recheck ignored vulnerabilities
+description: >-
+  Pull a repository's Dependabot, code scanning and secret scanning data, find every decision
+  not to fix, and keep one issue open for each decision whose reason may no longer hold.
+author: luisdza
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  repo:
+    description: OWNER/REPO to recheck.
+    default: ${{ github.repository }}
+  read-token:
+    description: >-
+      Token to read the security data with. The default, the run's own token, reads the
+      repository the workflow runs in, but not its secret scanning alerts; for those, or for
+      another repository, pass a fine-grained personal access token.
+    default: ${{ github.token }}
+  issues-repo:
+    description: OWNER/REPO to keep the issues in.
+    default: ${{ github.repository }}
+  issues-token:
+    description: Token to open, update and close issues with.
+    default: ${{ github.token }}
+  open-issues:
+    description: "\"true\" to keep issues in step; anything else only writes the report."
+    default: "true"
+  review-days:
+    description: Recheck every explicit decision after this many days.
+    default: "90"
+  epss:
+    description: EPSS probability (0-1) that counts as likely exploitation.
+    default: "0.1"
+
+runs:
+  using: composite
+  steps:
+    # Inputs go through the environment, never into the script text.
+    - name: Pull, analyse and sync issues
+      shell: bash
+      run: |
+        python=$(command -v python3 || command -v python)
+        args=("$RECHECK_REPO" --review-days "$RECHECK_REVIEW_DAYS" --epss "$RECHECK_EPSS"
+              --issues-repo "$RECHECK_ISSUES_REPO")
+        if [ "$RECHECK_OPEN_ISSUES" = "true" ]; then args+=(--open-issues); fi
+        "$python" "$GITHUB_ACTION_PATH/recheck/recheck.py" "${args[@]}"
+      env:
+        RECHECK_REPO: ${{ inputs.repo }}
+        RECHECK_ISSUES_REPO: ${{ inputs.issues-repo }}
+        RECHECK_OPEN_ISSUES: ${{ inputs.open-issues }}
+        RECHECK_REVIEW_DAYS: ${{ inputs.review-days }}
+        RECHECK_EPSS: ${{ inputs.epss }}
+        GH_TOKEN: ${{ inputs.read-token }}
+        ISSUES_TOKEN: ${{ inputs.issues-token }}

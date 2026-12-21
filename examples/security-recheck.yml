@@ -1,0 +1,27 @@
+name: Security recheck
+
+on:
+  schedule:
+    - cron: "17 5 * * *"   # daily, off the hour: GitHub delays, and may drop, runs at busy times
+  workflow_dispatch:
+
+permissions:
+  contents: read               # the dependency graph (SBOM)
+  pull-requests: read          # Dependabot pull requests
+  vulnerability-alerts: read   # Dependabot alerts
+  security-events: read        # code scanning alerts
+  issues: write                # one issue per decision that needs another look
+
+concurrency:
+  group: security-recheck
+  cancel-in-progress: false
+
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: luisdza/recheck-ignores@v1
+        # with:
+        #   read-token: ${{ secrets.SECURITY_READ_TOKEN }}   # to read secret scanning alerts too
+        #   review-days: 90

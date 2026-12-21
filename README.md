@@ -6,7 +6,7 @@ A GitHub Action pulls a repository's security data from GitHub, finds every deci
 something, and opens one issue for each decision whose reason may no longer hold. A person
 decides what to do. Nothing on GitHub is changed except those issues.
 
-Python 3.9+, standard library only, and the [GitHub CLI](https://cli.github.com/).
+A composite action: Python 3.9+, standard library only, and the [GitHub CLI](https://cli.github.com/).
 
 ## What it reads
 
@@ -41,41 +41,18 @@ A source that is off, or that the token may not read, is reported as unavailable
 | `secret_active` | a secret was closed without revoking it, and GitHub's validity check says it still works |
 | `secret_open` | a secret scanning alert is open |
 
-## Deploy it into a repository
+## Use it in a repository
 
-Everything the target repository needs is in `dist/`, laid out as it goes there:
+Copy [`examples/security-recheck.yml`](examples/security-recheck.yml) to `.github/workflows/` in the
+repository to check. It runs daily and on demand, and its one step is:
 
-```
-dist/.github/workflows/security-recheck.yml   the workflow
-dist/.github/recheck/                          the scripts it runs
-```
-
-Copy `dist/.github` into the root of the target repository (it merges with any `.github` folder
-already there), commit, and push. Nothing else in this repository is needed there.
-
-```bash
-cp -r dist/.github /path/to/target-repo/
+```yaml
+- uses: luisdza/recheck-ignores@v1
 ```
 
-To update a deployed copy, copy `dist/.github` again.
-
-## Run it locally
-
-```bash
-gh auth login
-python dist/.github/recheck/recheck.py OWNER/REPO                     # print the report
-python dist/.github/recheck/recheck.py OWNER/REPO --save .data        # also keep the pull
-python dist/.github/recheck/recheck.py --load .data/OWNER__REPO.json  # analyse a saved pull again
-python dist/.github/recheck/recheck.py OWNER/REPO --open-issues       # sync issues, as the workflow does
-```
-
-**A saved pull describes a repository's open weaknesses.** `.data/` is git-ignored; keep it private.
-
-## The GitHub Action
-
-Once deployed, `.github/workflows/security-recheck.yml` runs daily and on demand (Actions → Security
-recheck → Run workflow, optionally with another repository). It writes the report to the job summary,
-then keeps the issues, labelled `security-recheck`, in that repository up to date:
+Keep the example's `permissions:` block: without it the run's token cannot read the alerts or write
+the issues. The action needs no checkout and no setup: GitHub-hosted runners already have Python and `gh`.
+It writes the report to the job summary, then keeps the issues, labelled `security-recheck`, up to date:
 
 - a new decision that needs another look opens an issue
 - when its triggers change, the title is updated and a comment explains why
@@ -84,18 +61,49 @@ then keeps the issues, labelled `security-recheck`, in that repository up to dat
 - issues from a source that could not be read in that run are left alone, so a lost permission never
   closes anything
 
-**Which repository.** By default it checks the repository it runs in. To check another one, set the
-repository variable `TARGET_REPO` to `OWNER/REPO`, or give it when running by hand.
+### Inputs
 
-**Which token.** The run's own token can read this repository's Dependabot alerts
-(`vulnerability-alerts: read`), Dependabot pull requests, code scanning alerts (`security-events: read`)
-and SBOM. GitHub does not let it read secret scanning alerts. To read those, or another repository, add a
-fine-grained personal access token as the secret `SECURITY_READ_TOKEN`, with read access to:
-Metadata, Contents, Pull requests, Dependabot alerts, Code scanning alerts and Secret scanning alerts.
-Issues are always written with the run's own token.
+| Input | Default | |
+|---|---|---|
+| `repo` | the repository the workflow runs in | `OWNER/REPO` to recheck |
+| `read-token` | the run's token | token to read the security data with |
+| `issues-repo` | the repository the workflow runs in | where to keep the issues |
+| `issues-token` | the run's token | token to write the issues with |
+| `open-issues` | `true` | anything else only writes the report |
+| `review-days` | `90` | recheck every explicit decision after this many days |
+| `epss` | `0.1` | EPSS probability that counts as likely exploitation |
 
-**Who can see it.** The issues and the job summary are visible to anyone who can see this
-repository. Do not point a public repository at a private one.
+**Which token.** The run's own token, with the example's permissions, reads the repository's Dependabot
+alerts and pull requests, code scanning alerts and SBOM. GitHub does not let it read secret scanning
+alerts. To read those, or another repository, pass a fine-grained personal access token as
+`read-token`, with read access to Metadata, Contents, Pull requests, Dependabot alerts, Code scanning
+alerts and Secret scanning alerts.
+
+**Who can see it.** The issues and the job summary are visible to anyone who can see the repository
+the workflow runs in. Do not run it in a public repository against a private one.
+
+## Releasing
+
+Callers use a tag. After a change is merged, move the major tag:
+
+```bash
+git tag -f v1 && git push -f origin v1     # or create v1.1.0 and v1 for a release
+```
+
+`.github/workflows/action.yml` runs the action against this repository on every push, report only,
+so a broken `action.yml` fails here first.
+
+## Run it locally
+
+```bash
+gh auth login
+python recheck/recheck.py OWNER/REPO                       # print the report
+python recheck/recheck.py OWNER/REPO --save .data          # also keep the pull
+python recheck/recheck.py --load .data/OWNER__REPO.json    # analyse a saved pull again
+python recheck/recheck.py OWNER/REPO --open-issues         # sync issues, as the action does
+```
+
+**A saved pull describes a repository's open weaknesses.** `.data/` is git-ignored; keep it private.
 
 ## Tests
 
@@ -104,8 +112,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The tests run the scripts in `dist/` on a synthetic pull, with `gh` faked. This repository runs only
-the tests in CI; the recheck workflow runs where it is deployed.
+The tests run the analysis and the issue sync on a synthetic pull, with `gh` faked.
 
 ## Limits
 
