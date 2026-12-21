@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ config.description }}">
+  <title>{% block title %}{{ config.title }}{% endblock title %}</title>
+  <link rel="stylesheet" href="{{ get_url(path='style.css') }}">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to the page content</a>
+  <header class="site">
+    <a class="name" href="{{ config.base_url }}/">{{ config.title }}</a>
+    <a href="{{ config.extra.repo_url }}">Source on GitHub</a>
+  </header>
+  <div class="layout">
+    <nav class="pages" aria-label="All pages">
+      {% set home = get_section(path="_index.md") %}
+      <ul>
+        <li><a href="{{ home.permalink }}"{% if current_path == "/" %} aria-current="page"{% endif %}>Home</a></li>
+        {% for p in home.pages %}{% if not p.extra.group %}
+        <li><a href="{{ p.permalink }}"{% if current_path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+        {% endif %}{% endfor %}
+      </ul>
+      {% for group in config.extra.groups %}
+      <p class="group">{{ group }}</p>
+      <ul>
+        {% for p in home.pages %}{% if p.extra.group == group %}
+        <li><a href="{{ p.permalink }}"{% if current_path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+        {% endif %}{% endfor %}
+      </ul>
+      {% endfor %}
+    </nav>
+    <main id="content">
+      {% block content %}{% endblock content %}
+    </main>
+  </div>
+  <script src="{{ get_url(path='javascripts/mermaid-12.4.1.min.js') }}"></script>
+  <script src="{{ get_url(path='javascripts/diagrams.js') }}"></script>
+</body>
+</html>

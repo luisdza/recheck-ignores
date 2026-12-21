@@ -1,0 +1,22 @@
+# The documentation site: https://luisdza.github.io/recheck-ignores/
+# Built with Zola, a single program: zola --root docs serve (to preview), or
+# zola --root docs build (as the Docs workflow does). See "How this site is built" in
+# content/style.md.
+base_url = "https://luisdza.github.io/recheck-ignores"
+title = "recheck-ignores"
+description = "Recheck the reason behind each security exception, not only its age."
+default_language = "en"
+compile_sass = false
+build_search_index = false
+generate_feeds = false
+
+[markdown]
+smart_punctuation = false  # keep quotes and dashes as typed
+
+[link_checker]
+internal_level = "error"  # a link to a missing page or heading fails the build
+
+[extra]
+groups = ["How it works", "About these docs"]  # sidebar groups, in order; a page's extra.group
+repo_url = "https://github.com/luisdza/recheck-ignores"
+edit_url = "https://github.com/luisdza/recheck-ignores/edit/main/docs/content/"
