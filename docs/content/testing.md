@@ -24,17 +24,17 @@ group = "How it works"
 The tests run the real analysis and issue sync on a small fictional pull, with the GitHub CLI
 replaced by a fake, so they need no network and no token. Five CI workflows run on every pull
 request: the tests, the linters, a real run of the action, the docs checks, and CodeQL. The map at
-the end names the test that proves each behaviour. Two triggers have no test, and the map says so.
+the end names the test that proves each behaviour, and lists what no test covers.
 
 ## The tests
 
-There are 100 test functions in four files. pytest counts 111 tests, because some functions run
+There are 102 test functions in four files. pytest counts 113 tests, because some functions run
 once for each of several inputs. Each function's name states the behaviour it proves, such as
 `test_a_90_day_exception_is_invalidated_on_day_two`.
 
 | File | Tests | What it covers |
 |---|---|---|
-| `tests/test_analyse.py` | 40 | Finding decisions, the triggers, held-back updates, the report, and the publication guard |
+| `tests/test_analyse.py` | 42 | Finding decisions, the triggers, held-back updates, the report, and the publication guard |
 | `tests/test_assumptions.py` | 25 | Named assumptions, shared assumptions, evidence that is missing or old, and states |
 | `tests/test_issues.py` | 28 | Opening, editing, commenting on and closing issues; history; labels; sanitising text |
 | `tests/test_pull.py` | 7 | Reading from GitHub: paging, search windows, errors, and the destination guard |
@@ -54,7 +54,7 @@ Each command below runs from the top folder of the repository, and matches a ste
 
 1. Install the tests' and linters' pinned versions: `pip install -r requirements-lint.txt`.
    Expected result: pytest, ruff, mypy, actionlint, shellcheck and zizmor are installed.
-2. Run the tests: `pytest -q`. Expected result: `111 passed`.
+2. Run the tests: `pytest -q`. Expected result: `113 passed`.
 3. Run ruff: `ruff check . && ruff format --check .`. Expected result: `All checks passed!`, and
    every file already formatted.
 4. Run mypy: `mypy`. Expected result: `Success: no issues found`.
@@ -129,8 +129,7 @@ needs Node, and nothing to install.
 ## Behaviour-to-test map
 
 Each row names the test that fails if the behaviour breaks. For the triggers, this was checked by
-renaming each trigger in a copy of the code and running the tests: a test failed for every trigger
-except the two marked **No test**.
+renaming each trigger in a copy of the code and running the tests: a test failed for every one.
 
 ### Triggers
 
@@ -142,10 +141,10 @@ except the two marked **No test**.
 | `elevated_exploitation_probability` | `test_open_alerts_are_grouped_per_package_and_flagged_past_their_severity_limit` |
 | `past_due` | `test_open_alerts_are_grouped_per_package_and_flagged_past_their_severity_limit` |
 | `auto_dismissed_severe` | `test_auto_dismissed_alerts_are_one_decision_per_rule_flagged_only_when_severe` |
-| `dependabot_ignored` | **No test.** `test_unignoring_one_grouped_dependency_keeps_the_others_ignored` tests reading the command, but no test checks that the trigger is raised. |
+| `dependabot_ignored` | `test_a_maintainers_ignore_command_is_flagged_because_no_newer_update_will_come` |
 | `group_details_unavailable` | `test_unparseable_or_incomplete_group_is_flagged_instead_of_lost` |
 | `newer_version` | `test_a_held_back_update_reopens_when_a_newer_version_is_proposed` |
-| `secret_open` | **No test.** The sample pull has no open secret scanning alert. |
+| `secret_open` | `test_an_open_secret_is_always_flagged` |
 | `secret_active` | `test_a_secret_closed_without_revoking_that_still_works_is_flagged` |
 | `assumption_contradicted` | `test_a_90_day_exception_is_invalidated_on_day_two` |
 | `assumption_unverifiable` | `test_an_unknown_or_inapplicable_assumption_is_reported` |
@@ -216,7 +215,6 @@ except the two marked **No test**.
 
 ### Not covered by a test
 
-- **`dependabot_ignored` and `secret_open`:** no test checks that either trigger is raised.
 - **Example 3's two resolutions** on the [worked examples](@/examples.md) page: no test covers
   them, but the docs build checks their generated output on every pull request.
 - **The two known gaps**, [issue #41](https://github.com/luisdza/recheck-ignores/issues/41) and
@@ -225,14 +223,14 @@ except the two marked **No test**.
 
 ## Check your understanding
 
-1. You rename `secret_open` to `secret_unrevoked` in `recheck/analyse.py`, and run `pytest`. What
-   happens? What happens in the docs build?
+1. You rename `secret_open` to `secret_unrevoked` in `recheck/analyse.py`, and change its test to
+   match. The tests pass. What happens in the docs build?
 
     <details><summary>Answer</summary>
 
-    Every test passes, because no test checks `secret_open`. The docs build fails: the code now
-    raises `secret_unrevoked`, which has no entry on the triggers page or in the README, and both
-    still name `secret_open`. See [What the docs checks catch](#what-the-docs-checks-catch).
+    It fails: the code now raises `secret_unrevoked`, which has no entry on the triggers page or in
+    the README, and both still name `secret_open`. See
+    [What the docs checks catch](#what-the-docs-checks-catch).
 
     </details>
 

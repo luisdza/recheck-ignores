@@ -368,6 +368,33 @@ def test_unignoring_one_grouped_dependency_keeps_the_others_ignored():
     assert analyse.dependabot_directive(p)[0] is None
 
 
+def test_a_maintainers_ignore_command_is_flagged_because_no_newer_update_will_come():
+    d = data()
+    p = pr(61, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-01-01T00:00:00Z")
+    p.update(closedAt="2026-01-02T00:00:00Z", closedBy="dependabot", closedByBot=True)
+    p["comments"] = [
+        trusted("alice", "@dependabot ignore this major version", "2026-01-02T00:00:00Z")
+    ]
+    d["dependabot_prs"] = [p]
+    assert "dependabot_ignored" in flagged(d)["dependabot-pr-61"]
+
+
+def test_an_open_secret_is_always_flagged():
+    d = data()
+    d["secret_scanning_alerts"].append(
+        {
+            "number": 32,
+            "state": "open",
+            "created_at": "2026-05-29T00:00:00Z",
+            "html_url": "https://example.invalid/ss/32",
+            "secret_type_display_name": "Slack Token",
+            "validity": "unknown",
+        }
+    )
+    found = next(x for x in analyse.analyse(d) if x.id == "secret-scanning-32")
+    assert found.triggers == [("secret_open", "open 3 days; GitHub says it is unknown")]
+
+
 def test_a_deleted_closers_reason_is_never_taken_from_an_untrusted_commenter():
     d = data()
     p = pr(60, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-01-01T00:00:00Z")
