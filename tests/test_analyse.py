@@ -41,7 +41,10 @@ def test_an_old_dismissal_without_a_comment_and_with_a_newer_advisory_is_flagged
 
 
 def test_open_alerts_are_grouped_per_package_and_flagged_past_their_severity_limit():
-    assert flagged()["dependabot-package-npm-tar"] == ["likely_exploited", "past_due"]
+    assert flagged()["dependabot-package-npm-tar"] == [
+        "elevated_exploitation_probability",
+        "past_due",
+    ]
     assert flagged()["dependabot-package-npm-minimist"] == []  # medium, 12 days old
     assert flagged(epss=0.5)["dependabot-package-npm-tar"] == ["past_due"]
     tar = next(d for d in analyse.analyse(data()) if d.id == "dependabot-package-npm-tar")

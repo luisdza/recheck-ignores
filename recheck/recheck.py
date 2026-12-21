@@ -226,7 +226,7 @@ def main() -> None:
         "--epss",
         type=probability,
         default=Policy.epss,
-        help="EPSS probability that counts as likely exploitation (default: %(default)s)",
+        help="EPSS probability that counts as elevated (default: %(default)s)",
     )
     ap.add_argument(
         "--evidence-days",

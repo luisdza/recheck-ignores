@@ -39,6 +39,9 @@ HISTORY = re.compile(
     r"^- (\d{4}-\d{2}-\d{2}): `([a-z_]+)`(?:, triggered by ((?:`[a-z_]+`(?:, )?)+))?"
     r" \((?:opened|history starts|details changed|(?:(?:was|new|cleared) `[a-z_]+`(?:; )?)+)\)$"
 )
+# Triggers renamed since issues were first written: old name -> new name. Issues opened under
+# the old name are retitled silently, and their fingerprints and histories still match.
+RENAMED = {"likely_exploited": "elevated_exploitation_probability"}
 HISTORY_KEPT = 20  # the newest lines kept, so a long-lived issue's body stays small
 STATE = re.compile(r"<!-- recheck-state: ([0-9a-f]+) -->")
 # Trigger text that changes from run to run without anything having happened: ages in days
@@ -159,7 +162,8 @@ def history_line(d: Decision, today: date, before: str | None) -> str:
     m = HISTORY.match(before or "")
     if m is None:
         return line + (" (opened)" if before is None else " (history starts)")
-    was_state, was = m.group(2), set(re.findall(r"`([a-z_]+)`", m.group(3) or ""))
+    was_state = m.group(2)
+    was = {RENAMED.get(t, t) for t in re.findall(r"`([a-z_]+)`", m.group(3) or "")}
     changes = [f"was `{was_state}`"] if was_state != d.state else []
     changes += [f"new `{t}`" for t in names if t not in was]
     changes += [f"cleared `{t}`" for t in sorted(was - set(names))]
@@ -190,7 +194,8 @@ def assumption_lines(d: Decision) -> list[str]:
 
 def state(d: Decision) -> str:
     """A fingerprint of what a person would want to hear about: not ages or EPSS drift."""
-    triggers = sorted((t, VOLATILE.sub("#", why)) for t, why in d.triggers)
+    old_names = {new: old for old, new in RENAMED.items()}  # hash as before any rename
+    triggers = sorted((old_names.get(t, t), VOLATILE.sub("#", why)) for t, why in d.triggers)
     facts = [d.subject, d.url, d.decided_by or "", f"{d.decided_at:%Y-%m-%d}", d.reason, triggers]
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:16]
 
@@ -202,7 +207,10 @@ def worth_a_comment(issue: Issue, d: Decision) -> bool:
     before fingerprints has none, and is judged by its title alone.
     """
     m = STATE.search(issue.get("body") or "")
-    return issue.get("title") != title(d) or (m is not None and m.group(1) != state(d))
+    was = issue.get("title") or ""
+    for old, new in RENAMED.items():  # a renamed trigger is not news
+        was = re.sub(rf"\b{old}\b", new, was)
+    return was != title(d) or (m is not None and m.group(1) != state(d))
 
 
 def safe_markdown(text: str) -> str:

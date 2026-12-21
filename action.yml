@@ -30,7 +30,7 @@ inputs:
     description: Recheck every explicit decision after this many days.
     default: "90"
   epss:
-    description: EPSS probability (0-1) that counts as likely exploitation.
+    description: EPSS probability (0-1) of exploitation within 30 days that counts as elevated.
     default: "0.1"
   untriaged:
     description: "\"true\" to also report alerts nobody has decided about; anything else leaves them out."
