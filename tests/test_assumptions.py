@@ -339,7 +339,8 @@ def test_a_wrongly_defined_assumption_is_unverifiable():
 
 
 def test_a_file_that_will_not_parse_names_the_line():
-    d = with_shared(data(), '{\n  "waf": {\n    "description": "x",\n  }\n}')
+    # A bare word, not a trailing comma: Python 3.13 moved where it reports a trailing comma.
+    d = with_shared(data(), '{\n  "waf": {\n    "description": nope\n  }\n}')
     lodash(d, "assumes: waf")
     found = decision(d)
     assert found.state == "unknown"
