@@ -116,6 +116,10 @@ def assumption_lines(d: Decision) -> list[str]:
             "### Assumptions",
             "",
             *[f"- `{c.name}`: {c.status}, {safe_markdown(c.evidence)}" for c in d.checks],
+            *[
+                f"- `{name}` is also behind: {', '.join(others)}"
+                for name, others in d.shared_with.items()
+            ],
             "",
         ]
     if d.decided_by is None:

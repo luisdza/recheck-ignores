@@ -77,7 +77,28 @@ Only used by the test suite. assumes: dev-only
 | `secret-inactive` | GitHub's validity check says the secret no longer works | secret scanning alerts |
 
 Name several with commas: `assumes: dev-only, no-fix`. Dependabot alert comments are limited to
-280 characters, so the names are short. Each decision then has a state:
+280 characters, so the names are short.
+
+**Shared assumptions.** When many exceptions rest on one compensating control, define it once in
+`.github/recheck-assumptions.json` in the repository being checked, and name it like a built-in:
+
+```json
+{
+  "waf-blocks-admin": {
+    "description": "The WAF blocks /admin from the internet",
+    "owner": "platform-team",
+    "expires": "2027-03-31"
+  }
+}
+```
+
+recheck cannot test a control, so each one needs an `expires` date: until then it counts as
+supported, as recorded; after it, every decision that names it is `review_due` in the same run.
+The report lists each shared assumption with every decision resting on it, and each issue names
+the other decisions that share its assumption. A definition that is wrong, or a file that will not
+parse, is reported with the reason (and the line); its assumptions are never counted as supported.
+
+Each decision then has a state:
 
 | State | Means |
 |---|---|
