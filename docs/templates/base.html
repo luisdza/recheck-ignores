@@ -6,6 +6,7 @@
   <meta name="description" content="{{ config.description }}">
   <title>{% block title %}{{ config.title }}{% endblock title %}</title>
   <link rel="stylesheet" href="{{ get_url(path='style.css') }}">
+  <link rel="icon" href="{{ get_url(path='favicon.svg') }}" type="image/svg+xml">
 </head>
 <body>
   <a class="skip" href="#content">Skip to the page content</a>
@@ -16,7 +17,7 @@
           <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7"/><path d="m8 12 2.5 2.5L15 10"/></svg>
           {{ config.title }}
         </a>
-        <span class="site-label">Documentation</span>
+        <span class="site-label">Documentation · {{ config.extra.release_channel }}</span>
       </div>
       <a class="source-link" href="{{ config.extra.repo_url }}">GitHub <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></a>
     </div>
@@ -35,7 +36,6 @@
     </main>
     {% block toc %}{% endblock toc %}
   </div>
-  <script src="{{ get_url(path='javascripts/mermaid-12.4.1.min.js') }}"></script>
-  <script src="{{ get_url(path='javascripts/diagrams.js') }}"></script>
+  <script defer src="{{ get_url(path='javascripts/diagrams.js') }}" data-mermaid-url="{{ get_url(path='javascripts/mermaid-12.4.1.min.js') }}"></script>
 </body>
 </html>

@@ -3,16 +3,22 @@ name: Security recheck (report only)
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
-  vulnerability-alerts: read
-  security-events: read
+permissions: {}  # each job requests only its required permissions
+
+concurrency:
+  group: security-recheck-report-only
+  cancel-in-progress: false
 
 jobs:
   recheck:
+    name: Report review candidates
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read             # dependency graph and shared assumptions
+      pull-requests: read        # Dependabot pull requests
+      vulnerability-alerts: read # Dependabot alerts
+      security-events: read      # code scanning alerts
     steps:
       - uses: luisdza/recheck-ignores@v1
         with:

@@ -17,6 +17,7 @@ smart_punctuation = false  # keep quotes and dashes as typed
 internal_level = "error"  # a link to a missing page or heading fails the build
 
 [extra]
+release_channel = "v1"
 # Sidebar groups, in order. A page or section joins one with extra.group; in a group, pages come
 # first, by weight, then sections.
 groups = ["Using it", "How it works", "Thinking it through", "About these docs"]

@@ -5,9 +5,12 @@
   "use strict";
   // Zola marks a fenced block's language with data-lang.
   var blocks = document.querySelectorAll('pre > code[data-lang="mermaid"]');
-  if (!blocks.length || !window.mermaid) {
+  if (!blocks.length) {
     return;
   }
+  var scriptUrl = document.currentScript.dataset.mermaidUrl;
+  function draw() {
+    if (!window.mermaid) return;
   blocks.forEach(function (code) {
     var diagram = document.createElement("div");
     diagram.className = "mermaid";
@@ -30,4 +33,25 @@
     theme: dark ? "dark" : "default",
   });
   window.mermaid.run({ querySelector: ".mermaid" });
+  }
+
+  function load() {
+    var script = document.createElement("script");
+    script.src = scriptUrl;
+    script.onload = draw;
+    document.head.appendChild(script);
+  }
+
+  // Only load the large diagram library when a reader approaches a diagram.
+  if ("IntersectionObserver" in window) {
+    var observer = new IntersectionObserver(function (entries) {
+      if (entries.some(function (entry) { return entry.isIntersecting; })) {
+        observer.disconnect();
+        load();
+      }
+    }, { rootMargin: "400px" });
+    blocks.forEach(function (code) { observer.observe(code.parentElement); });
+  } else {
+    load();
+  }
 })();
