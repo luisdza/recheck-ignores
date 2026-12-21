@@ -216,6 +216,14 @@ run. A breaking change needs a new major tag, such as `v2`. The reasons are in
 
 **Verified:** these steps were followed for each release on 2026-12-21.
 
+### Roll back a release
+
+If a release causes a regression, notify callers in the changelog and identify the last verified
+compatible commit. Move only the moving `v1` tag back to that commit using the same annotated tag
+procedure above. Existing exact-version tags stay fixed. Run the report-only example with the
+restored tag, verify coverage and check issue sync on the integration fixture. Publish a new patch
+release once the regression is fixed. Users who pin a commit or version choose when to switch.
+
 ## Run it locally on a saved pull
 
 A saved pull lets you run the analysis again, change a setting, and compare, without asking GitHub
