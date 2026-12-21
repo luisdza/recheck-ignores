@@ -4,6 +4,12 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
+Nothing yet.
+
+## 2026-12-21: `v1` at `5abf071`
+
+Pull requests #18, #19 and #20.
+
 ### Changed
 
 - The `likely_exploited` trigger is now `elevated_exploitation_probability`. It is based only on
@@ -24,3 +30,33 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 - A dated history in each issue.
 - Accepted risk and untriaged alerts are reported and labelled apart; the new `untriaged` input
   can leave untriaged alerts out.
+
+## 2026-12-21: `v1` at `a4cbeec`
+
+Pull request #5.
+
+### Fixed
+
+- The reason given by whoever closed a Dependabot pull request counts even when their
+  organization membership is private. Such decisions were wrongly flagged `no_reason`.
+
+## 2026-12-21: `v1` at `e514f1d`
+
+Pull requests #1 to #4.
+
+### Changed
+
+- Packages are matched by ecosystem and manifest directory, not by name alone.
+- Auto-dismissed alerts are one decision per ecosystem and dependency scope, flagged for what a
+  rule dismissed (a high or critical alert), never for its age.
+- Issues are edited silently when only ages or EPSS scores change; a comment is posted only for
+  news. Duplicate issues from overlapping runs are closed.
+
+### Fixed
+
+- A private repository's findings are never written to a public workflow run's log or summary.
+- A newer commit SHA proposed after an update was held back is reported as a newer version.
+
+## `v1` at `0e17390`
+
+The first release: a composite GitHub Action.
