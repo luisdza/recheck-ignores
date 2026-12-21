@@ -76,8 +76,14 @@ The action rejects `review-days` and `evidence-days` that are not positive whole
 `epss` outside 0 to 1. The docs build checks that this table names every input in `action.yml`.
 
 **Verified:** this repository runs the action from its own code on every push, report only.
-**Not verified:** a first run on a new repository by following these steps exactly. Following
-them once on a test repository would verify it.
+**Verified on an external repository:** the [report-only run](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50827949619)
+reported one synthetic dismissed finding with four sources available and opened no issues.
+The [issue-sync run](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50828058604)
+created [one review issue](https://github.com/luisdza/recheck-ignores-integration/issues/1).
+A [repeat run](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50828232830) created no duplicates,
+a [changed assumption](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50828564833) updated the same issue,
+and a [corrected dismissal](https://github.com/luisdza/recheck-ignores-integration/actions/runs/50828835281) closed it.
+The fixture used a pinned release-candidate commit and synthetic data.
 
 ## Name assumptions in a dismissal
 
