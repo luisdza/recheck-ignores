@@ -479,7 +479,9 @@ def test_a_newer_commit_sha_counts_as_a_newer_version():
     assert ("newer_version", f"Dependabot #71 proposes {SHA[2]}") in found.triggers
 
 
-def test_a_later_merged_commit_sha_ends_the_hold():
+def test_a_later_merged_commit_sha_does_not_end_the_hold_unless_proven():
+    # After `@dependabot ignore this major version`, a later SHA may be a lower release, so the
+    # order PRs arrive in cannot end a hold.
     d = data()
     merged = pr(
         71,
@@ -490,7 +492,39 @@ def test_a_later_merged_commit_sha_ends_the_hold():
         "carol",
     )
     d["dependabot_prs"] = [held_sha_pr(), merged]
+    assert "dependabot-pr-70" in flagged(d)
+
+
+def test_a_later_update_from_the_held_sha_proves_the_hold_ended():
+    d = data()
+    onward = pr(
+        71, f"Bump actions/checkout from {SHA[1]} to {SHA[2]}", "OPEN", "2026-05-01T00:00:00Z"
+    )
+    d["dependabot_prs"] = [held_sha_pr(), onward]
     assert "dependabot-pr-70" not in flagged(d)
+
+
+def test_a_lower_unparseable_version_merged_later_does_not_end_the_hold():
+    d = data()
+    d["dependabot_prs"] = [
+        pr(
+            80,
+            "Bump org.hibernate:hibernate-core from 1.0.0.Final to 3.0.0.Final",
+            "CLOSED",
+            "2026-01-01T00:00:00Z",
+            "2026-01-02T00:00:00Z",
+            "carol",
+        ),
+        pr(
+            81,
+            "Bump org.hibernate:hibernate-core from 1.0.0.Final to 1.5.0.Final",
+            "MERGED",
+            "2026-03-01T00:00:00Z",
+            "2026-03-02T00:00:00Z",
+            "carol",
+        ),
+    ]
+    assert "dependabot-pr-80" in flagged(d)
 
 
 def test_an_older_sha_merged_after_the_hold_does_not_end_it():

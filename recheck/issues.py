@@ -253,9 +253,14 @@ def sync(
             )
             done["opened"].append(ex_id)
         elif current["title"] != title(d) or current.get("body") != body(d, repo):
-            # An edit notifies no one, so ages and EPSS scores stay current without noise;
-            # a comment, which does notify, is kept for real news.
+            # A comment, which notifies, is kept for real news; an edit notifies no one, so ages
+            # and EPSS scores stay current without noise. The comment goes first: the edit
+            # stores the new fingerprint, so if the comment fails, the next run tries again.
             n = str(current["number"])
+            if worth_a_comment(current, d):
+                news = "The review details changed.\n\n" + body(d, repo)
+                gh(["issue", "comment", n, "-R", issues_repo, "--body", news])
+                done["commented"].append(ex_id)
             gh(
                 [
                     "issue",
@@ -270,10 +275,6 @@ def sync(
                 ]
             )
             done["updated"].append(ex_id)
-            if worth_a_comment(current, d):
-                news = "The review details changed.\n\n" + body(d, repo)
-                gh(["issue", "comment", n, "-R", issues_repo, "--body", news])
-                done["commented"].append(ex_id)
 
     for ex_id, issue in sorted(existing.items()):
         if ex_id in flagged or source_from_id(ex_id) not in loaded_sources:

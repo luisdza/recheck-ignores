@@ -348,16 +348,25 @@ def workflow_visibility(workflow_repo: str) -> str:
             return visibility(repo)
     except (OSError, ValueError):
         pass
-    found = repository_visibility(workflow_repo)
+    return visibility_to_either_token(workflow_repo)
+
+
+def visibility_to_either_token(repo: str) -> str:
+    """A repository's visibility, asked with the read token and then the issues token.
+
+    The two may be scoped to different repositories: a read token for the source alone, and
+    the run's own token, which sees the workflow's repository, for the issues.
+    """
+    found = repository_visibility(repo)
     if found == "unavailable" and os.environ.get("ISSUES_TOKEN"):
-        found = repository_visibility(workflow_repo, token=os.environ["ISSUES_TOKEN"])
+        found = repository_visibility(repo, token=os.environ["ISSUES_TOKEN"])
     return found
 
 
 def check_issue_destination(source_repo: str, issues_repo: str) -> str | None:
     """Refuse to copy private-repository findings into a public issue repository."""
     source = repository_visibility(source_repo)
-    destination = repository_visibility(issues_repo)
+    destination = visibility_to_either_token(issues_repo)  # the issues token writes there
     if source == "private" and destination == "public":
         return (
             f"Refusing to open issues for private repository {source_repo} in public "

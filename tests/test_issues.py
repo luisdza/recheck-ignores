@@ -3,6 +3,8 @@
 import json
 from datetime import timedelta
 
+import pytest
+
 import analyse
 import github_pull
 import issues
@@ -242,3 +244,20 @@ def test_duplicates_of_a_resolved_decision_are_all_closed():
     ]
     issues.sync(analyse.analyse(fixed), "owner/site", "owner/site", ALL, gh)
     assert sorted(c[2] for c in gh.did("close")) == ["3", "8"]
+
+
+def test_news_is_posted_before_the_fingerprint_is_saved():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-alert-2"]
+
+    class CommentFails(FakeGh):
+        def __call__(self, args):
+            if args[:2] == ["issue", "comment"]:
+                raise RuntimeError("comment failed")
+            return super().__call__(args)
+
+    gh = CommentFails([issue_for(d, 1)])
+    d.reason = "dismissed as tolerable_risk: reviewed again with the vendor"
+    with pytest.raises(RuntimeError):
+        issues.sync([d], "owner/site", "owner/site", ALL, gh)
+    assert gh.did("edit") == []  # the old fingerprint stays, so the next run retries the news
