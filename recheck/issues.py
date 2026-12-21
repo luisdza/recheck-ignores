@@ -91,7 +91,9 @@ def body(d: Decision, repo: str) -> str:
             "",
             f"- Recorded by: {who}",
             f"- Recorded reason or status: {reason}",
+            f"- State: `{d.state}`",
             "",
+            *assumption_lines(d),
             "### Why review?",
             "",
             *[f"- `{t}`: {safe_markdown(why)}" for t, why in d.triggers],
@@ -105,6 +107,24 @@ def body(d: Decision, repo: str) -> str:
             "This issue closes after a later run finds no triggers, if the source is available.",
         ]
     )
+
+
+def assumption_lines(d: Decision) -> list[str]:
+    """The assumptions the reason names, as tested; or how to name some."""
+    if d.checks:
+        return [
+            "### Assumptions",
+            "",
+            *[f"- `{c.name}`: {c.status}, {safe_markdown(c.evidence)}" for c in d.checks],
+            "",
+        ]
+    if d.decided_by is None:
+        return []  # nobody decided, so there is no reason to test
+    hint = (
+        "Name what this decision assumes in its comment, such as `assumes: dev-only`, and each "
+        "run will test it. See the README for the assumptions recheck can test."
+    )
+    return [hint, ""]
 
 
 def state(d: Decision) -> str:

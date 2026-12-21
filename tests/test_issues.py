@@ -261,3 +261,20 @@ def test_news_is_posted_before_the_fingerprint_is_saved():
     with pytest.raises(RuntimeError):
         issues.sync([d], "owner/site", "owner/site", ALL, gh)
     assert gh.did("edit") == []  # the old fingerprint stays, so the next run retries the news
+
+
+def test_upgrading_adds_the_state_to_existing_issues_without_commenting():
+    # An issue written before decisions had a state lacks the state line and the hint.
+    ds = [d for d in decisions() if d.triggers]
+    old = []
+    for n, d in enumerate(ds, 1):
+        issue = issue_for(d, n)
+        lines = issue["body"].splitlines()
+        issue["body"] = "\n".join(
+            line for line in lines if not line.startswith(("- State:", "Name what this"))
+        )
+        old.append(issue)
+    gh = FakeGh(old)
+    done = issues.sync(ds, "owner/site", "owner/site", ALL, gh)
+    assert len(done["updated"]) == len(ds)
+    assert done["commented"] == []

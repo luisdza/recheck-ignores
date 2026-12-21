@@ -46,7 +46,7 @@ files = ["recheck", "tests"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["test_analyse", "test_issues", "test_pull", "conftest", "sample"]
+module = ["test_analyse", "test_assumptions", "test_issues", "test_pull", "conftest", "sample"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false
@@ -75,5 +75,6 @@ disable = [
     "too-many-locals",            # size is judged by ruff's C901, PLR0912 and PLR0915 instead
     "too-many-instance-attributes",
     "too-many-lines",
+    "too-few-public-methods",     # a Protocol or a dataclass holds data, not methods
     "use-implicit-booleaness-not-comparison",  # tests compare with [] to show the expected value
 ]

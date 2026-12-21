@@ -1,8 +1,9 @@
 """Find the decisions not to fix in pulled GitHub data, and those whose reason may not hold.
 
 A decision is explicit (a person dismissed an alert, or closed a Dependabot pull request) or
-implicit (an alert left open). Each one gets the triggers that ask a person to look again;
-nothing here changes anything on GitHub.
+implicit (an alert left open). Each one gets the triggers that ask a person to look again,
+and a state that says whether the assumptions its reason names still hold (see assumptions.py).
+Nothing here changes anything on GitHub.
 """
 
 from __future__ import annotations
@@ -14,6 +15,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, unquote
+
+import assumptions
+from assumptions import Check
 
 Json = dict[str, Any]  # one object from a GitHub API response
 Trigger = tuple[str, str]  # (trigger, explanation)
@@ -189,15 +193,20 @@ class Policy:
         default_factory=lambda: {"critical": 7, "high": 30, "medium": 90, "low": 180}
     )
     epss: float = 0.1  # EPSS probability (0-1) that counts as likely exploitation
+    evidence_days: int = 7  # evidence older than this cannot support an assumption
 
     def __post_init__(self) -> None:
         """Reject settings that would silently flag everything, or nothing."""
-        review_days: object = self.review_days
         threshold: object = self.epss  # not `epss`, which would hide the epss() function
-        if isinstance(review_days, bool) or not isinstance(review_days, int):
-            raise TypeError("review-days must be a positive integer")
-        if review_days < 1:
-            raise ValueError("review-days must be a positive integer")
+        for name, days in (
+            ("review-days", self.review_days),
+            ("evidence-days", self.evidence_days),
+        ):
+            value: object = days
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{name} must be a positive integer")
+            if value < 1:
+                raise ValueError(f"{name} must be a positive integer")
         if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
             raise TypeError("epss must be a number between 0 and 1")
         if not math.isfinite(threshold) or not 0 <= threshold <= 1:
@@ -216,6 +225,24 @@ class Decision:
     decided_at: datetime
     reason: str
     triggers: list[Trigger] = field(default_factory=list)
+    alerts: list[Json] = field(default_factory=list)  # the alerts behind it
+    packages: list[tuple[str, str]] = field(default_factory=list)  # (ecosystem, name) held back
+    prs: list[Json] = field(default_factory=list)  # the pull requests behind it, oldest first
+    checks: list[Check] = field(default_factory=list)  # the assumptions its reason names, tested
+
+    @property
+    def state(self) -> str:
+        """Whether the decision's reason holds: contradicted, unknown, review_due or supported.
+
+        A decision whose reason names no assumption is unknown: nothing about it was tested.
+        """
+        if any(c.status == assumptions.CONTRADICTED for c in self.checks):
+            return "contradicted"
+        if not self.checks or any(c.status == assumptions.UNKNOWN for c in self.checks):
+            return "unknown"
+        if any(t == "review_due" for t, _ in self.triggers):
+            return "review_due"
+        return "supported"
 
 
 def ts(text: str | None) -> datetime | None:
@@ -576,6 +603,7 @@ def dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[Decisi
             (a.get("dismissed_by") or {}).get("login") or "unknown",
             when(a["dismissed_at"]),
             f"dismissed as {a.get('dismissed_reason')}: {comment or 'no comment'}",
+            alerts=[a],
         )
         rules.no_reason(d, comment, "dismissed")
         rules.review_due(d)
@@ -622,6 +650,7 @@ def auto_dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[D
             "auto-triage rule",
             min(dismissed_at),
             f"auto-dismissed by a Dependabot auto-triage rule: {shown}",
+            alerts=group,
         )
         serious = [a for a in group if severity(a) in {"critical", "high"}]
         if serious:
@@ -710,6 +739,7 @@ def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) ->
             None,
             when(group[0]["created_at"]),
             open_alerts_reason(matching_pr, fix),
+            alerts=group,
         )
         rules.past_due(d, [(f"{ghsa(a)} is ", severity(a), when(a["created_at"])) for a in group])
         rules.likely_exploited(d, group)
@@ -895,6 +925,14 @@ def held_back_decision(
         decided_by,
         decided_at,
         reason,
+        packages=[(h.ecosystem, h.name) for h in entries],
+        prs=[
+            p,
+            *sorted(
+                {q["number"]: q for h in entries for q, _ in h.later}.values(),
+                key=lambda q: when(q["createdAt"]),
+            ),
+        ],
     )
     rules.no_reason(d, rationale, "closed")
     rules.review_due(d)
@@ -963,6 +1001,7 @@ def code_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                 (a.get("dismissed_by") or {}).get("login") or "unknown",
                 when(a["dismissed_at"]),
                 f"dismissed as {a.get('dismissed_reason')}: {comment or 'no comment'}",
+                alerts=[a],
             )
             rules.no_reason(d, comment, "dismissed")
             rules.review_due(d)
@@ -975,6 +1014,7 @@ def code_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                 None,
                 when(a["created_at"]),
                 "open",
+                alerts=[a],
             )
             rules.past_due(d, [("", sev, d.decided_at)])
         else:
@@ -1000,6 +1040,7 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                 None,
                 when(a["created_at"]),
                 "open",
+                alerts=[a],
             )
             d.triggers.append(
                 (
@@ -1017,6 +1058,7 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                 (a.get("resolved_by") or {}).get("login") or "unknown",
                 when(a.get("resolved_at") or a.get("updated_at") or a.get("created_at")),
                 f"closed as {resolution}: {comment or 'no comment'}",
+                alerts=[a],
             )
             if validity == "active":
                 msg = (
@@ -1035,9 +1077,17 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
 
 
 def analyse(
-    data: Json, policy: Policy | None = None, now: datetime | None = None
+    data: Json,
+    policy: Policy | None = None,
+    now: datetime | None = None,
+    checked_at: datetime | None = None,
 ) -> list[Decision]:
-    """Every decision not to fix in one pull; those with triggers need another look."""
+    """Every decision not to fix in one pull; those with triggers need another look.
+
+    Ages are counted to `now`, by default when the data was pulled. Evidence is judged fresh
+    or stale as of `checked_at`, by default `now`: a saved pull read again later is not
+    evidence that an assumption holds today.
+    """
 
     def source(name: str) -> list[Json]:
         found: list[Json] = data[name] if available(data, name) else []
@@ -1046,11 +1096,44 @@ def analyse(
     alerts, prs = source("dependabot_alerts"), source("dependabot_prs")
     rules = Rules(policy or Policy(), now or when(data["pulled_at"]), alerts)
     installed = installed_versions(data["sbom"]) if available(data, "sbom") else {}
-    return (
+    decisions = (
         dismissed_dependabot_alerts(rules, alerts)
         + auto_dismissed_dependabot_alerts(rules, alerts)
         + open_dependabot_alerts(rules, alerts, prs)
         + held_back_updates(rules, prs, installed)
         + code_scanning(rules, source("code_scanning_alerts"))
         + secret_scanning(rules, source("secret_scanning_alerts"))
+    )
+    evidence = read_evidence(data, rules, installed, checked_at or rules.now)
+    for d in decisions:
+        d.checks = assumptions.check(d.reason, d, evidence)
+        d.triggers += [(c.trigger, f"{c.name}: {c.evidence}") for c in d.checks if c.trigger]
+    return decisions
+
+
+def read_evidence(
+    data: Json, rules: Rules, installed: dict[str, str], checked_at: datetime
+) -> assumptions.Evidence:
+    """What this pull read, and when, for testing the assumptions behind decisions."""
+    pulled_at = when(data["pulled_at"])
+    unavailable = {}
+    for name in assumptions.LABELS:
+        if not available(data, name):
+            value = data.get(name)
+            why = value.get("unavailable") if isinstance(value, dict) else None
+            unavailable[name] = str(why or "not in this pull")
+    read_at = dict.fromkeys(assumptions.LABELS, pulled_at)
+    sbom = data.get("sbom")
+    if isinstance(sbom, dict):  # the SBOM says when GitHub generated it
+        created = ts(str((sbom.get("creationInfo") or {}).get("created") or "") or None)
+        read_at["sbom"] = created or pulled_at
+    return assumptions.Evidence(
+        now=checked_at,
+        max_age_days=rules.policy.evidence_days,
+        epss_threshold=rules.policy.epss,
+        read_at=read_at,
+        unavailable=unavailable,
+        installed=lambda eco, name: _lookup_installed(installed, eco, name),
+        alerts_for=lambda eco, name: rules.advisories.get(_pkg_key(eco or None, name), []),
+        epss=epss,
     )
