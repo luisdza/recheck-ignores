@@ -839,7 +839,9 @@ def _proposes_newer(q: Json, proposed: str, held: HeldBack) -> bool:
     if q.get("state") == "MERGED":
         return False  # merged below the held version: it is installed, not on offer
     new_key, proposed_key = version(held.new), version(proposed)
-    return new_key is None or proposed_key is None or proposed_key >= new_key
+    if new_key is None or proposed_key is None:
+        return proposed == held.new
+    return proposed_key >= new_key
 
 
 def held_back_decision(
