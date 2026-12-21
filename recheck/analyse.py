@@ -11,26 +11,166 @@ import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 Json = dict[str, Any]  # one object from a GitHub API response
 Trigger = tuple[str, str]  # (trigger, explanation)
 Update = tuple[str, str, str]  # (package, from version, to version)
 VersionKey = tuple[Any, ...]  # sorts like the versions it was parsed from
+PkgKey = tuple[str, str]  # (canonical ecosystem or "", normalized package name)
 
 BUMP = re.compile(r"bump (\S+) from (\S+) to (\S+)", re.IGNORECASE)
 GROUP = re.compile(r"\bbump the\b.*\bgroup\b", re.IGNORECASE)
 GROUP_COUNT = re.compile(r"\bwith (\d+) updates?\b", re.IGNORECASE)
 GROUP_UPDATE = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+)\s*$", re.IGNORECASE)
+PR_DIR_TITLE = re.compile(r"\bin\s+(/\S+)\s*$", re.IGNORECASE)
+GROUP_DIR = re.compile(r"\bin\s+(?:the\s+)?(/\S+)(?:\s+directory)?\b", re.IGNORECASE)
 DETAILS_TAG = re.compile(r"</?details(?:\s[^>]*)?>", re.IGNORECASE)
 FENCE = re.compile(r"^(`{3,}|~{3,})")
-VERSION = re.compile(
-    r"v?(\d+(?:\.\d+){0,4})(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?", re.IGNORECASE
+VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?", re.IGNORECASE)
+MAX_VERSION_LENGTH = 200  # longer strings are not versions; don't parse them
+DEPENDABOT_COMMAND = re.compile(
+    r"^\s*@dependabot\s+"
+    r"(ignore|unignore|close|rebase|recreate|merge|squash|reopen|show|cancel)\b",
+    re.IGNORECASE,
 )
+DEPENDABOT_IGNORE = re.compile(r"^\s*@dependabot\s+ignore\b\s*(\S*)", re.IGNORECASE)
+DEPENDABOT_UNIGNORE = re.compile(r"^\s*@dependabot\s+unignore\b\s*(\S*)", re.IGNORECASE)
+DEPENDABOT_CLOSE = re.compile(r"^\s*@dependabot\s+close\b", re.IGNORECASE)
+BRANCH_PARTS = 3  # dependabot/<ecosystem>/<rest>
+MAVEN_COORDINATES = 2  # group and artifact, the last two purl path segments
+
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 SEVERITIES = ("critical", "high", "medium", "low")
 COMMENTS_FETCHED = 20  # github_pull.PRS_QUERY reads the last 20 comments of each pull request
+
+# Map Dependabot branch names, PURL types, and SPDX prefixes to Dependabot alert ecosystems.
+ECOSYSTEM_ALIASES: dict[str, str] = {
+    "npm": "npm",
+    "npm_and_yarn": "npm",
+    "pip": "pip",
+    "pypi": "pip",
+    "uv": "pip",
+    "poetry": "pip",
+    "pipenv": "pip",
+    "go": "go",
+    "golang": "go",
+    "go_modules": "go",
+    "gomod": "go",
+    "rubygems": "rubygems",
+    "bundler": "rubygems",
+    "gem": "rubygems",
+    "maven": "maven",
+    "gradle": "maven",
+    "nuget": "nuget",
+    "cargo": "rust",
+    "rust": "rust",
+    "composer": "composer",
+    "actions": "actions",
+    "github_actions": "actions",
+    "github-actions": "actions",
+    "githubactions": "actions",
+    "pub": "pub",
+    "swift": "swift",
+    "erlang": "erlang",
+    "hex": "erlang",
+    "docker": "docker",
+    "oci": "docker",
+    "terraform": "terraform",
+}
+
+
+def norm_ecosystem(raw: str | None) -> str:
+    """Map an ecosystem, branch segment, or purl type to a canonical ecosystem string."""
+    if not raw:
+        return ""
+    key = raw.strip().lower()
+    return ECOSYSTEM_ALIASES.get(key, key)
+
+
+def norm_pkg(ecosystem: str, name: str) -> str:
+    """Normalize a package name according to its ecosystem's rules."""
+    cleaned = name.strip().lower()
+    if ecosystem == "pip":
+        return re.sub(r"[-_.]+", "-", cleaned)
+    return cleaned
+
+
+def _pkg_key(ecosystem: str | None, name: str) -> PkgKey:
+    eco = norm_ecosystem(ecosystem)
+    return eco, norm_pkg(eco, name)
+
+
+def _format_installed_key(eco: str, name: str) -> str:
+    norm = norm_pkg(eco, name)
+    return f"{eco}:{norm}" if eco else norm
+
+
+def pr_ecosystem(pr: Json) -> str:
+    """Extract canonical ecosystem from a Dependabot PR's headRefName, if present."""
+    head = pr.get("headRefName") or ""
+    if not head.startswith("dependabot"):
+        return ""
+    parts = head.split("/")
+    if len(parts) < BRANCH_PARTS:
+        return ""
+    return norm_ecosystem(parts[1])
+
+
+def pr_directory(pr: Json) -> str:
+    """Extract the target manifest directory from a Dependabot PR title/body, else '/'."""
+    title = pr.get("title") or ""
+    if m := PR_DIR_TITLE.search(title):
+        return m.group(1).rstrip("/") or "/"
+    if GROUP.search(title):
+        first_line = (pr.get("body") or "").split("\n", 1)[0]
+        if m := GROUP_DIR.search(title) or GROUP_DIR.search(first_line):
+            return m.group(1).rstrip("/") or "/"
+    return "/"
+
+
+def parse_purl(purl: str) -> tuple[str, str] | None:
+    """Extract (canonical_ecosystem, name) from a Package URL without turning '+' into space."""
+    if not purl.startswith("pkg:"):
+        return None
+    body = purl[4:].split("#", 1)[0].split("?", 1)[0]
+    if "/" not in body:
+        return None
+    purl_type, rest = body.split("/", 1)
+    # Strip a trailing @version: an @ in the last path segment, so an unencoded npm scope
+    # (pkg:npm/@babel/core) is kept.
+    at = rest.rfind("@")
+    if at > rest.rfind("/"):
+        rest = rest[:at]
+    eco = norm_ecosystem(purl_type)
+    segments = [unquote(seg) for seg in rest.split("/") if seg]
+    if not segments:
+        return None
+    if eco == "maven" and len(segments) >= MAVEN_COORDINATES:
+        name = f"{segments[-2]}:{segments[-1]}"
+    else:
+        name = "/".join(segments)
+    return eco, norm_pkg(eco, name)
+
+
+def _sbom_pkg_identity(package: Json) -> tuple[str, str] | None:
+    """Return (canonical_ecosystem, normalized_name) for an SPDX SBOM package."""
+    for ref in package.get("externalRefs") or []:
+        if isinstance(ref, dict) and ref.get("referenceType") == "purl":
+            locator = ref.get("referenceLocator")
+            if isinstance(locator, str) and (parsed := parse_purl(locator)):
+                return parsed
+    raw_name = str(package.get("name") or "").strip()
+    if not raw_name:
+        return None
+    if ":" in raw_name:
+        prefix, rest = raw_name.split(":", 1)
+        if prefix.strip().lower() in ECOSYSTEM_ALIASES:
+            eco = norm_ecosystem(prefix)
+            return eco, norm_pkg(eco, rest)
+    return "", norm_pkg("", raw_name)
 
 
 @dataclass
@@ -86,11 +226,16 @@ def when(text: str | None) -> datetime:
 
 def version(v: str | None) -> VersionKey | None:
     """Return a sortable key for a version like 1.2.3 or v2.0.0-rc.1, or None."""
-    m = VERSION.fullmatch((v or "").strip())
+    raw = (v or "").strip()
+    if not raw or len(raw) > MAX_VERSION_LENGTH:
+        return None
+    m = VERSION.fullmatch(raw)
     if not m:
         return None
     parts = [int(part) for part in m.group(1).split(".")]
-    release = tuple((parts + [0] * 5)[:5])
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    release = tuple(parts)
     if not m.group(2):
         return release, (1, ())
     prerelease = tuple(
@@ -104,7 +249,8 @@ def epss(alert: Json) -> float | None:
     e = alert["security_advisory"].get("epss")
     e = e[0] if isinstance(e, list) and e else e
     try:
-        return float(e["percentage"]) if isinstance(e, dict) else None
+        val = float(e["percentage"]) if isinstance(e, dict) else None
+        return val if val is not None and math.isfinite(val) else None
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -168,13 +314,50 @@ def pr_updates(pr: Json) -> tuple[list[Update], bool]:
 
 
 def installed_versions(sbom: Json) -> dict[str, str]:
-    """Package name -> the oldest installed version, from the dependency graph's SPDX SBOM."""
-    found: dict[str, str] = {}
+    """Canonical package key -> oldest installed version, from the dependency graph's SPDX SBOM.
+
+    Keys are formatted as `ecosystem:normalized_name` when ecosystem is available (via PURL
+    or SPDX prefix), preventing cross-ecosystem collisions and preserving Maven group IDs.
+    Unparseable versions never override valid parsed versions.
+    """
+    found: dict[str, tuple[str, VersionKey | None]] = {}
     for p in sbom.get("packages", []):
-        name, v = p.get("name", "").split(":")[-1].lower(), p.get("versionInfo")
-        if v and (name not in found or (version(v) or ()) < (version(found[name]) or ())):
-            found[name] = v
-    return found
+        v = p.get("versionInfo")
+        if not v:
+            continue
+        identity = _sbom_pkg_identity(p)
+        if identity is None:
+            continue
+        eco, norm = identity
+        key = _format_installed_key(eco, norm)
+        v_key = version(v)
+        if key not in found:
+            found[key] = (v, v_key)
+        elif v_key is not None:
+            _, cur_key = found[key]
+            if cur_key is None or v_key < cur_key:
+                found[key] = (v, v_key)
+    return {k: v for k, (v, _) in found.items()}
+
+
+def _lookup_installed(installed: dict[str, str], ecosystem: str, name: str) -> str | None:
+    """Look up a package's installed version without colliding across ecosystems."""
+    if ecosystem:
+        exact = _format_installed_key(ecosystem, name)
+        if exact in installed:
+            return installed[exact]
+        return None
+    norm = norm_pkg("", name)
+    if norm in installed:
+        return installed[norm]
+    matches = [
+        val
+        for k, val in installed.items()
+        if ":" in k
+        and k.split(":", 1)[0] in ECOSYSTEM_ALIASES
+        and norm_pkg(k.split(":", 1)[0], k.split(":", 1)[1]) == norm
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def available(data: Json, source: str) -> bool:
@@ -184,21 +367,100 @@ def available(data: Json, source: str) -> bool:
     )
 
 
+def _is_bot_comment(comment: Json) -> bool:
+    if comment.get("authorIsBot"):
+        return True
+    author = str(comment.get("author") or "").lower()
+    return author.endswith("[bot]")
+
+
+def _is_trusted_human(comment: Json, pr: Json) -> bool:
+    """Whether a comment was authored by a non-bot maintainer/collaborator."""
+    if _is_bot_comment(comment):
+        return False
+    assoc = comment.get("authorAssociation")
+    if assoc is not None:
+        return assoc in TRUSTED_ASSOCIATIONS
+    # Fallback for older saved pulls that lacked authorAssociation.
+    author = comment.get("author")
+    return bool(author) and not pr.get("closedByBot") and author == pr.get("closedBy")
+
+
+def _sorted_comments(pr: Json) -> list[Json]:
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(pr.get("comments") or [], key=lambda c: ts(c.get("createdAt")) or oldest)
+
+
+def _unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json) -> None:
+    """Apply `@dependabot unignore <target>` to the ignores still in force."""
+    if target in {"", "*"}:
+        ignores.clear()
+        return
+    ignores.pop(target, None)
+    # In a single-update PR, its own package is the one `this` ignored.
+    title = pr.get("title") or ""
+    if (m := BUMP.search(title)) and not GROUP.search(title) and target == m.group(1).lower():
+        ignores.pop("this", None)
+
+
+def dependabot_directive(pr: Json) -> tuple[Json | None, str | None, Json | None]:
+    """Return (active_ignore_comment, ignore_line, close_comment) from trusted human comments.
+
+    Ignores are tracked per target (`this`, or a dependency named in a grouped PR), so an
+    `@dependabot unignore` of one dependency leaves the others ignored.
+    """
+    ignores: dict[str, tuple[Json, str]] = {}
+    close_cmd: Json | None = None
+    for c in _sorted_comments(pr):
+        if not _is_trusted_human(c, pr):
+            continue
+        for line in (c.get("body") or "").splitlines():
+            if m := DEPENDABOT_IGNORE.match(line):
+                target = m.group(1).lower()
+                ignores.pop(target, None)  # re-insert so the latest ignore is last
+                ignores[target] = (c, line.strip()[:120])
+            elif m := DEPENDABOT_UNIGNORE.match(line):
+                _unignore(ignores, m.group(1).lower(), pr)
+            elif DEPENDABOT_CLOSE.match(line):
+                close_cmd = c
+    if not ignores:
+        return None, None, close_cmd
+    active_ignore, ignore_line = next(reversed(ignores.values()))
+    return active_ignore, ignore_line, close_cmd
+
+
 def closed_by_person(pr: Json) -> bool:
-    """Whether a person, not Dependabot, closed the pull request without merging it."""
-    return pr["state"] == "CLOSED" and bool(pr["closedBy"]) and not pr["closedByBot"]
+    """Whether a non-bot actor (including a deleted account) closed the PR without merging."""
+    return pr.get("state") == "CLOSED" and not pr.get("mergedAt") and not pr.get("closedByBot")
+
+
+def is_held_back_pr(pr: Json) -> bool:
+    """Whether a closed unmerged Dependabot PR represents a human decision to hold back."""
+    if pr.get("state") != "CLOSED" or pr.get("mergedAt"):
+        return False
+    if closed_by_person(pr):
+        return True
+    active_ignore, _, close_cmd = dependabot_directive(pr)
+    return active_ignore is not None or close_cmd is not None
+
+
+def _strip_dependabot_commands(body: str) -> str:
+    """Drop bare @dependabot command lines to check whether substantive rationale remains."""
+    lines = [line for line in body.splitlines() if not DEPENDABOT_COMMAND.match(line)]
+    return "\n".join(lines).strip()
 
 
 class Rules:
     """The triggers, judged as of one moment under one policy."""
 
     def __init__(self, policy: Policy, now: datetime, alerts: list[Json]) -> None:
-        """Index the alerts not yet fixed by package, to spot advisories newer than a decision."""
+        """Index unfixed alerts by (ecosystem, package) to spot advisories newer than decisions."""
         self.policy, self.now = policy, now
-        self.advisories: defaultdict[str, list[Json]] = defaultdict(list)
-        for a in alerts:
-            if a["state"] in ("open", "dismissed"):
-                self.advisories[a["dependency"]["package"]["name"].lower()].append(a)
+        self.advisories: defaultdict[PkgKey, list[Json]] = defaultdict(list)
+        for a in sorted(alerts, key=lambda x: x["number"]):
+            if a["state"] in ("open", "dismissed", "auto_dismissed"):
+                pkg = a["dependency"]["package"]
+                self.advisories[_pkg_key(pkg.get("ecosystem"), pkg["name"])].append(a)
 
     def age(self, since: datetime) -> int:
         """Whole days from `since` to now."""
@@ -247,12 +509,20 @@ class Rules:
                 )
             )
 
-    def new_advisory(self, d: Decision, pkg: str, skip: int | None = None) -> None:
-        """Flag advisories for the same package that arrived after the decision."""
+    def new_advisory(
+        self, d: Decision, pkg: str, skip: int | None = None, ecosystem: str | None = None
+    ) -> None:
+        """Flag advisories for the same package (and ecosystem) that arrived after the decision."""
+        eco = norm_ecosystem(ecosystem)
+        if eco:
+            candidates = self.advisories.get((eco, norm_pkg(eco, pkg)), [])
+        else:
+            norm = norm_pkg("", pkg)
+            matching_keys = [k for k in self.advisories if norm_pkg(k[0], k[1]) == norm]
+            # Avoid cross-ecosystem collisions when legacy PR data lacks an ecosystem.
+            candidates = self.advisories[matching_keys[0]] if len(matching_keys) == 1 else []
         newer = [
-            a
-            for a in self.advisories[pkg.lower()]
-            if a["number"] != skip and when(a["created_at"]) > d.decided_at
+            a for a in candidates if a["number"] != skip and when(a["created_at"]) > d.decided_at
         ]
         if newer:
             d.triggers.append(
@@ -272,17 +542,23 @@ class Rules:
             )
 
 
+def worst_severity(alerts: list[Json]) -> str:
+    """The most severe of the alerts' severities; unknown severities rank last."""
+    return min(
+        (severity(a) for a in alerts),
+        key=lambda s: SEVERITIES.index(s) if s in SEVERITIES else len(SEVERITIES),
+    )
+
+
 def dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[Decision]:
     """One decision per alert a person dismissed."""
     found = []
     for a in sorted(alerts, key=lambda a: a["number"]):
         if a["state"] != "dismissed":
-            continue  # auto_dismissed is a Dependabot rule, not a person
-        adv, pkg, comment = (
-            a["security_advisory"],
-            a["dependency"]["package"]["name"],
-            a.get("dismissed_comment"),
-        )
+            continue  # auto_dismissed alerts are grouped by auto_dismissed_dependabot_alerts
+        adv = a["security_advisory"]
+        package = a["dependency"]["package"]
+        pkg, comment = package["name"], a.get("dismissed_comment")
         d = Decision(
             f"dependabot-alert-{a['number']}",
             "dependabot_alerts",
@@ -294,8 +570,62 @@ def dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[Decisi
         )
         rules.no_reason(d, comment, "dismissed")
         rules.review_due(d)
-        rules.new_advisory(d, pkg, skip=a["number"])
+        rules.new_advisory(d, pkg, skip=a["number"], ecosystem=package.get("ecosystem"))
         rules.likely_exploited(d, [a])
+        found.append(d)
+    return found
+
+
+def auto_dismissed_dependabot_alerts(rules: Rules, alerts: list[Json]) -> list[Decision]:
+    """One decision per auto-triage rule, approximated by ecosystem and dependency scope.
+
+    GitHub does not say which rule dismissed an alert, but rules filter mainly on ecosystem
+    and scope (the preset one dismisses development-scoped npm alerts). A rule is a standing
+    decision that is never made again, so it is flagged only for what it dismissed: a high or
+    critical alert, or one likely to be exploited; not for its age.
+    """
+    groups: defaultdict[tuple[str, str], list[Json]] = defaultdict(list)
+    for a in alerts:
+        if a["state"] == "auto_dismissed":
+            dependency = a["dependency"]
+            ecosystem = str(dependency["package"].get("ecosystem") or "unknown")
+            groups[ecosystem, str(dependency.get("scope") or "any")].append(a)
+
+    found = []
+    for (ecosystem, scope), group in sorted(groups.items()):
+        group.sort(key=lambda a: a["number"])
+        dismissed_at = [
+            when(a.get("auto_dismissed_at") or a.get("dismissed_at") or a["created_at"])
+            for a in group
+        ]
+        packages = sorted({a["dependency"]["package"]["name"] for a in group})
+        shown = ", ".join(packages[:5]) + (f" and {len(packages) - 5} more" if packages[5:] else "")
+        query = " ".join(
+            ["is:closed", "resolution:auto-dismissed", f"ecosystem:{ecosystem}"]
+            + ([f"scope:{scope}"] if scope != "any" else [])
+        )
+        d = Decision(
+            f"dependabot-auto-dismissed-{ecosystem}-{scope}",
+            "dependabot_alerts",
+            f"{ecosystem} {scope}-scope alerts: {len(group)} auto-dismissed, "
+            f"worst {worst_severity(group)}",
+            group[0]["html_url"].rsplit("/", 1)[0] + "?q=" + quote(query),
+            "auto-triage rule",
+            min(dismissed_at),
+            f"auto-dismissed by a Dependabot auto-triage rule: {shown}",
+        )
+        serious = [a for a in group if severity(a) in {"critical", "high"}]
+        if serious:
+            d.triggers.append(
+                (
+                    "auto_dismissed_severe",
+                    (
+                        f"{len(serious)} high or critical alert{'s' if len(serious) > 1 else ''} "
+                        f"auto-dismissed, e.g. {ghsa(serious[0])}; confirm the rule still applies"
+                    ),
+                )
+            )
+        rules.likely_exploited(d, group)
         found.append(d)
     return found
 
@@ -312,22 +642,34 @@ def open_alerts_reason(pr: Json | None, fix: str | None) -> str:
 
 
 def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) -> list[Decision]:
-    """One decision per package with open alerts: one upgrade usually fixes them all."""
-    open_prs = {
-        name.lower(): p for p in prs if p["state"] == "OPEN" for name, _, _ in pr_updates(p)[0]
-    }
-    by_pkg: defaultdict[tuple[str, str], list[Json]] = defaultdict(list)
+    """One decision per (ecosystem, package) with open alerts."""
+    open_prs: dict[PkgKey, Json] = {}
+    bare_open_prs: dict[str, list[Json]] = defaultdict(list)
+    for p in prs:
+        if p["state"] != "OPEN":
+            continue
+        eco = pr_ecosystem(p)
+        for name, _, _ in pr_updates(p)[0]:
+            if eco:
+                open_prs[(eco, norm_pkg(eco, name))] = p
+            else:
+                bare_open_prs[norm_pkg("", name)].append(p)
+
+    grouped: defaultdict[PkgKey, list[Json]] = defaultdict(list)
+    display: dict[PkgKey, tuple[str, str]] = {}
     for a in alerts:
         if a["state"] == "open":
             package = a["dependency"]["package"]
-            by_pkg[package["ecosystem"], package["name"]].append(a)
+            raw_eco, raw_name = package["ecosystem"], package["name"]
+            key = _pkg_key(raw_eco, raw_name)
+            grouped[key].append(a)
+            display.setdefault(key, (raw_eco, raw_name))
+
     found = []
-    for (ecosystem, pkg), group in sorted(by_pkg.items()):
-        group.sort(key=lambda a: a["created_at"])
-        worst = min(
-            (severity(a) for a in group),
-            key=lambda s: SEVERITIES.index(s) if s in SEVERITIES else len(SEVERITIES),
-        )
+    for key in sorted(grouped):
+        ecosystem, pkg = display[key]
+        group = sorted(grouped[key], key=lambda a: a["created_at"])
+        worst = worst_severity(group)
         fixes = [
             f
             for a in group
@@ -337,13 +679,19 @@ def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) ->
                 )
             )
         ]
-        fix = max(fixes, key=lambda f: version(f) or ()) if fixes else None
+        # Parseable versions win over unparseable ones, then the highest parseable wins.
+        fix = max(fixes, key=lambda f: (version(f) is not None, version(f) or ()), default=None)
         first_url: str = group[0]["html_url"]
         url = (
             first_url
             if len(group) == 1
             else first_url.rsplit("/", 1)[0] + "?q=" + quote(f"is:open package:{pkg}")
         )
+        matching_pr = open_prs.get(key)
+        if matching_pr is None:
+            bare = bare_open_prs.get(norm_pkg("", pkg), [])
+            if len(bare) == 1:
+                matching_pr = bare[0]
         d = Decision(
             f"dependabot-package-{ecosystem}-{pkg}",
             "dependabot_alerts",
@@ -351,7 +699,7 @@ def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) ->
             url,
             None,
             when(group[0]["created_at"]),
-            open_alerts_reason(open_prs.get(pkg.lower()), fix),
+            open_alerts_reason(matching_pr, fix),
         )
         rules.past_due(d, [(f"{ghsa(a)} is ", severity(a), when(a["created_at"])) for a in group])
         rules.likely_exploited(d, group)
@@ -363,75 +711,168 @@ def open_dependabot_alerts(rules: Rules, alerts: list[Json], prs: list[Json]) ->
 class HeldBack:
     """One package a closed Dependabot pull request held back."""
 
+    ecosystem: str
+    directory: str
     name: str
     old: str
     new: str
     have: str | None  # the installed version, from the SBOM
-    later: list[tuple[Json, str]]  # (pull request, version it proposes), opened after this one
+    later: list[tuple[Json, str]]  # (pull request, version it proposes), after this one
+
+
+def _merged_covers(later: list[tuple[Json, str]], new: str, new_key: VersionKey | None) -> bool:
+    """Return True only if a later merged PR actually proposed a version >= `new`."""
+    for q, proposed in later:
+        if q.get("state") != "MERGED":
+            continue
+        if new_key is not None:
+            prop_key = version(proposed)
+            if prop_key is not None and prop_key >= new_key:
+                return True
+        elif proposed == new:
+            return True
+    return False
 
 
 def held_packages(
     prs: list[Json], installed: dict[str, str]
 ) -> tuple[defaultdict[int, list[HeldBack]], dict[int, Json]]:
-    """Find the packages each person-closed pull request still holds back.
+    """Find the packages each held-back closed PR still holds back.
 
-    Only the latest closed pull request per package counts, and only while nothing newer was
-    merged and the old version is still installed.
-
-    Returns:
-        The held-back packages by pull request number, and the closed grouped pull requests
-        whose package details could not be read in full, by number.
+    Keys updates by (ecosystem, directory, normalized name) so monorepo directories and
+    distinct ecosystems never collide. Suppresses a held-back PR only when a later merged
+    PR actually covers its target version or the installed version is already >= target.
     """
-    by_pkg: defaultdict[str, list[tuple[Json, str, str, str]]] = defaultdict(list)
+    by_pkg: defaultdict[tuple[str, str, str], list[tuple[Json, str, str, str]]] = defaultdict(list)
     incomplete: dict[int, Json] = {}
     for p in prs:
         updates, missing = pr_updates(p)
-        if missing and closed_by_person(p):
+        eco = pr_ecosystem(p)
+        directory = pr_directory(p)
+        if missing and is_held_back_pr(p):
             incomplete[p["number"]] = p
         for name, old, new in updates:
-            by_pkg[name.lower()].append((p, name, old, new))
+            by_pkg[(eco, directory, norm_pkg(eco, name))].append((p, name, old, new))
 
     active: defaultdict[int, list[HeldBack]] = defaultdict(list)
-    for pkg, items in sorted(by_pkg.items()):
+    for (eco, directory, _norm), items in sorted(by_pkg.items()):
         items.sort(key=lambda i: when(i[0]["createdAt"]))
-        held = [i for i in items if closed_by_person(i[0])]
+        held = [i for i in items if is_held_back_pr(i[0])]
         if not held:
             continue
         p, name, old, new = held[-1]
-        later = [(i[0], i[3]) for i in items if when(i[0]["createdAt"]) > when(p["createdAt"])]
-        have = installed.get(pkg)
+        p_created = when(p["createdAt"])
+        p_closed = ts(p.get("closedAt"))
+        later = [
+            (i[0], i[3])
+            for i in items
+            if i[0]["number"] != p["number"]
+            and (
+                when(i[0]["createdAt"]) > p_created
+                or (
+                    i[0].get("state") == "MERGED"
+                    and p_closed is not None
+                    and (merged_at := ts(i[0].get("mergedAt"))) is not None
+                    and merged_at > p_closed
+                )
+            )
+        ]
+        have = _lookup_installed(installed, eco, name)
         have_key, new_key = version(have), version(new)
-        if any(q["state"] == "MERGED" for q, _ in later) or (
-            have_key and new_key and have_key >= new_key
+        if _merged_covers(later, new, new_key) or (
+            have_key is not None and new_key is not None and have_key >= new_key
         ):
             continue
-        active[p["number"]].append(HeldBack(name, old, new, have, later))
+        active[p["number"]].append(HeldBack(eco, directory, name, old, new, have, later))
     return active, incomplete
+
+
+def _decider(
+    p: Json, active_ignore: Json | None, close_cmd: Json | None
+) -> tuple[str | None, datetime]:
+    """Who decided to hold the update back, as a login (None if unknown), and when."""
+    if closed_by_person(p):
+        return p.get("closedBy"), ts(p.get("closedAt")) or when(p["createdAt"])
+    cmd = active_ignore or close_cmd
+    at = ts(cmd.get("createdAt")) if cmd else None
+    return (cmd.get("author") if cmd else None), at or ts(p.get("closedAt")) or when(p["createdAt"])
+
+
+def _rationale(p: Json, login: str | None) -> str | None:
+    """The decider's last trusted comment (else review) with something besides bot commands."""
+    if not login:
+        return None  # a deleted account: never match it against another login
+    for items in (_sorted_comments(p), p.get("reviews") or []):
+        said = [
+            cleaned
+            for c in items
+            if c.get("author") == login
+            and _is_trusted_human(c, p)
+            and (cleaned := _strip_dependabot_commands(c.get("body") or ""))
+        ]
+        if said:
+            return said[-1]
+    return None
+
+
+def _evidence_truncated(p: Json) -> bool:
+    """Whether the pull request has more comments or reviews than were fetched."""
+    comments = p.get("comments") or []
+    comment_count = p.get("commentCount")
+    if isinstance(comment_count, int):
+        if comment_count > len(comments):
+            return True
+    elif len(comments) >= COMMENTS_FETCHED:
+        return True
+    review_count = p.get("reviewCount")
+    return isinstance(review_count, int) and review_count > len(p.get("reviews") or [])
+
+
+def _proposes_newer(q: Json, proposed: str, held: HeldBack) -> bool:
+    """Whether a later pull request still offers the held-back version, or a later one."""
+    if q.get("state") == "MERGED":
+        return False  # merged below the held version: it is installed, not on offer
+    new_key, proposed_key = version(held.new), version(proposed)
+    return new_key is None or proposed_key is None or proposed_key >= new_key
 
 
 def held_back_decision(
     rules: Rules, p: Json, entries: list[HeldBack], *, grouped_gap: bool
 ) -> Decision:
-    """The decision behind one closed pull request, with its triggers."""
-    said = [c["body"].strip() for c in p["comments"] if c["author"] == p["closedBy"]]
-    ignored = any(c["body"].lstrip().startswith("@dependabot ignore") for c in p["comments"])
-    reason = said[-1] if said else "closed without a comment"
-    if ignored:
+    """The decision behind one closed PR (manual, deleted account, or @dependabot ignore/close)."""
+    active_ignore, ignore_line, close_cmd = dependabot_directive(p)
+    login, decided_at = _decider(p, active_ignore, close_cmd)
+    decided_by = login or ("a deleted account" if closed_by_person(p) else "unknown")
+
+    # Prefer the decider's own words over bare @dependabot commands.
+    rationale = _rationale(p, login)
+    command = (ignore_line or "@dependabot ignore") if active_ignore is not None else None
+    reason = (
+        rationale
+        or command
+        or ("@dependabot close" if close_cmd is not None else "closed without a comment")
+    )
+    if command is not None:
         reason += " (Dependabot told to ignore it, so no newer pull request will come)"
-    if len(p["comments"]) >= COMMENTS_FETCHED:
+    if _evidence_truncated(p):
         reason += " (closure comment evidence may be truncated; verify on GitHub)"
+
     subjects = [f"{h.name} held at {h.have or h.old}, not {h.new}" for h in entries]
     d = Decision(
         f"dependabot-pr-{p['number']}",
         "dependabot_prs",
         "; ".join(subjects) or "grouped update with unavailable package details",
         p["url"],
-        p["closedBy"],
-        ts(p["closedAt"]) or when(p["createdAt"]),
+        decided_by,
+        decided_at,
         reason,
     )
-    rules.no_reason(d, said[-1] if said else None, "closed")
+    rules.no_reason(d, rationale, "closed")
     rules.review_due(d)
+    if command is not None:
+        d.triggers.append(
+            ("dependabot_ignored", f"Dependabot was told to ignore future updates ({command})")
+        )
     if grouped_gap:
         d.triggers.append(
             (
@@ -444,7 +885,11 @@ def held_back_decision(
         )
     grouped = bool(GROUP.search(p["title"]))
     for h in entries:
-        newer = [(q, v) for q, v in h.later if when(q["createdAt"]) > d.decided_at]
+        newer = [
+            (q, v)
+            for q, v in h.later
+            if when(q["createdAt"]) > d.decided_at and _proposes_newer(q, v, h)
+        ]
         if newer:
             prefix = f"{h.name}: " if grouped else ""
             q, proposed = newer[-1]
@@ -452,7 +897,7 @@ def held_back_decision(
                 ("newer_version", f"{prefix}Dependabot #{q['number']} proposes {proposed}")
             )
         before = len(d.triggers)
-        rules.new_advisory(d, h.name)
+        rules.new_advisory(d, h.name, ecosystem=h.ecosystem or None)
         if len(d.triggers) > before and grouped:
             trigger, why = d.triggers[-1]
             d.triggers[-1] = (trigger, f"{h.name}: {why}")
@@ -460,7 +905,7 @@ def held_back_decision(
 
 
 def held_back_updates(rules: Rules, prs: list[Json], installed: dict[str, str]) -> list[Decision]:
-    """One decision per Dependabot pull request a person closed that still holds a package back."""
+    """One decision per Dependabot pull request held back that still applies."""
     active, incomplete = held_packages(prs, installed)
     by_number = {p["number"]: p for p in prs}
     return [
@@ -510,11 +955,13 @@ def code_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
 
 
 def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
-    """Every open alert, and every one closed without revoking the secret."""
+    """Every open alert, any closed without revoking, and any marked revoked but still active."""
     found = []
     for a in sorted(alerts, key=lambda a: a["number"]):
         subject = a.get("secret_type_display_name") or a.get("secret_type", "secret")
-        validity = a.get("validity", "unknown")
+        validity = str(a.get("validity") or "unknown").lower()
+        resolution = a.get("resolution")
+        is_revoked = resolution == "revoked"
         if a["state"] == "open":
             d = Decision(
                 f"secret-scanning-{a['number']}",
@@ -531,7 +978,7 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                     f"open {rules.age(d.decided_at)} days; GitHub says it is {validity}",
                 )
             )
-        elif a.get("resolution") != "revoked":
+        elif not is_revoked or validity == "active":
             comment = a.get("resolution_comment")
             d = Decision(
                 f"secret-scanning-{a['number']}",
@@ -539,15 +986,19 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                 subject,
                 a["html_url"],
                 (a.get("resolved_by") or {}).get("login") or "unknown",
-                when(a["resolved_at"]),
-                f"closed as {a.get('resolution')}: {comment or 'no comment'}",
+                when(a.get("resolved_at") or a.get("updated_at") or a.get("created_at")),
+                f"closed as {resolution}: {comment or 'no comment'}",
             )
             if validity == "active":
-                d.triggers.append(
-                    ("secret_active", "closed without revoking, and GitHub says it still works")
+                msg = (
+                    "marked revoked, but GitHub says it still works"
+                    if is_revoked
+                    else "closed without revoking, and GitHub says it still works"
                 )
-            rules.no_reason(d, comment, "closed")
-            rules.review_due(d)
+                d.triggers.append(("secret_active", msg))
+            if not is_revoked:
+                rules.no_reason(d, comment, "closed")
+                rules.review_due(d)
         else:
             continue
         found.append(d)
@@ -568,6 +1019,7 @@ def analyse(
     installed = installed_versions(data["sbom"]) if available(data, "sbom") else {}
     return (
         dismissed_dependabot_alerts(rules, alerts)
+        + auto_dismissed_dependabot_alerts(rules, alerts)
         + open_dependabot_alerts(rules, alerts, prs)
         + held_back_updates(rules, prs, installed)
         + code_scanning(rules, source("code_scanning_alerts"))

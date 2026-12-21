@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 Json = dict[str, Any]  # one object from a GitHub API response
@@ -23,18 +23,52 @@ SOURCES = (
     "sbom",
 )
 
-# Search, not pullRequests: it filters by author on the server. It stops at 1000 results.
+SEARCH_LIMIT = 1000  # GitHub Search API hard cap per query
+SEARCH_SPLIT_THRESHOLD = 950  # leave headroom against PRs created mid-run
+MAX_SEARCH_WINDOWS = 50  # cap API calls on pathological histories
+
+# Search, not pullRequests: it filters by author on the server. It stops at 1000 results,
+# so dependabot_prs() checks issueCount and partitions by created: window when needed.
+PRS_COUNT_QUERY = """
+query($q: String!) {
+  search(query: $q, type: ISSUE, first: 1) {
+    issueCount
+    nodes {
+      ... on PullRequest { createdAt }
+    }
+  }
+}
+"""
+
 PRS_QUERY = """
 query($q: String!, $endCursor: String) {
   search(query: $q, type: ISSUE, first: 50, after: $endCursor) {
+    issueCount
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number title body state url createdAt closedAt mergedAt
+        number title body state url headRefName createdAt closedAt mergedAt
         timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
           nodes { ... on ClosedEvent { actor { __typename login } } }
         }
-        comments(last: 20) { nodes { author { login } createdAt body } }
+        comments(last: 20) {
+          totalCount
+          nodes {
+            author { __typename login }
+            authorAssociation
+            createdAt
+            body
+          }
+        }
+        reviews(last: 20) {
+          totalCount
+          nodes {
+            author { __typename login }
+            authorAssociation
+            submittedAt
+            body
+          }
+        }
       }
     }
   }
@@ -55,13 +89,49 @@ def gh(*args: str) -> tuple[int, str]:
     return p.returncode, p.stdout if p.returncode == 0 else (p.stdout or p.stderr)
 
 
+def _error_messages(errors: object) -> list[str]:
+    """The messages in a GraphQL `errors` value: a list of objects or strings, or just one."""
+    return [
+        str(e.get("message", e)) if isinstance(e, dict) else str(e)
+        for e in (errors if isinstance(errors, list) else [errors])
+        if e
+    ]
+
+
 def error_message(out: str) -> str:
     """Pick GitHub's message out of a failed gh call's output."""
     try:  # with --slurp the error body may arrive wrapped in a list
         body = json.loads(out.split("gh:", maxsplit=1)[0])
-        return str((body[0] if isinstance(body, list) else body)["message"])
-    except (ValueError, KeyError, IndexError, TypeError):
-        return out.strip().splitlines()[-1] if out.strip() else "unknown error"
+    except ValueError:
+        body = None
+    if isinstance(body, list) and body:
+        body = body[0]
+    if isinstance(body, dict):
+        if msgs := _error_messages(body.get("errors")):
+            return "; ".join(msgs)
+        if "message" in body:
+            return str(body["message"])
+    return out.strip().splitlines()[-1] if out.strip() else "unknown error"
+
+
+def _as_pages(raw: str) -> list[Json]:
+    """Normalize a GraphQL JSON response (single object or --slurp array) into a list of pages."""
+    parsed = json.loads(raw)
+    if isinstance(parsed, list):
+        return [p for p in parsed if isinstance(p, dict)]
+    if isinstance(parsed, dict):
+        return [parsed]
+    raise TypeError("unexpected GraphQL response shape")
+
+
+def _extract_search(page: Json) -> Json:
+    """Validate one GraphQL search page (no errors, non-null search) and return its search dict."""
+    if errors := page.get("errors"):
+        raise ValueError("; ".join(_error_messages(errors)) or "GraphQL returned errors")
+    search = (page.get("data") or {}).get("search")
+    if not isinstance(search, dict):
+        raise TypeError("GraphQL search returned no data")
+    return search
 
 
 def api_list(path: str) -> list[Json] | Unavailable:
@@ -74,13 +144,18 @@ def api_list(path: str) -> list[Json] | Unavailable:
 
 def prs_from_pages(pages: list[Json]) -> list[Json]:
     """Flatten GraphQL search pages into one dict per pull request."""
-    prs = []
+    prs: list[Json] = []
     for page in pages:
-        for n in page["data"]["search"]["nodes"]:
-            if not n:
+        search = _extract_search(page)
+        for n in search.get("nodes") or []:
+            if not n or "number" not in n:
                 continue
-            closes = n["timelineItems"]["nodes"]
+            closes = (n.get("timelineItems") or {}).get("nodes") or []
             actor = (closes[-1].get("actor") or {}) if closes else {}
+            comments_conn = n.get("comments") or {}
+            comment_nodes = comments_conn.get("nodes") or []
+            reviews_conn = n.get("reviews") or {}
+            review_nodes = reviews_conn.get("nodes") or []
             prs.append(
                 {
                     "number": n["number"],
@@ -88,39 +163,152 @@ def prs_from_pages(pages: list[Json]) -> list[Json]:
                     "body": n.get("body") or "",
                     "state": n["state"],
                     "url": n["url"],
+                    "headRefName": n.get("headRefName"),
                     "createdAt": n["createdAt"],
                     "closedAt": n["closedAt"],
                     "mergedAt": n["mergedAt"],
                     "closedBy": actor.get("login"),
                     "closedByBot": actor.get("__typename") == "Bot",
+                    "commentCount": comments_conn.get("totalCount", len(comment_nodes)),
                     "comments": [
                         {
                             "author": (c.get("author") or {}).get("login"),
+                            "authorIsBot": (c.get("author") or {}).get("__typename") == "Bot",
+                            "authorAssociation": c.get("authorAssociation"),
                             "createdAt": c["createdAt"],
                             "body": c["body"],
                         }
-                        for c in n["comments"]["nodes"]
+                        for c in comment_nodes
+                        if c
+                    ],
+                    "reviewCount": reviews_conn.get("totalCount", len(review_nodes)),
+                    "reviews": [
+                        {
+                            "author": (r.get("author") or {}).get("login"),
+                            "authorIsBot": (r.get("author") or {}).get("__typename") == "Bot",
+                            "authorAssociation": r.get("authorAssociation"),
+                            "createdAt": r.get("submittedAt"),
+                            "body": r.get("body") or "",
+                        }
+                        for r in review_nodes
+                        if r
                     ],
                 }
             )
     return sorted(prs, key=lambda p: p["number"])
 
 
-def dependabot_prs(repo: str) -> list[Json] | Unavailable:
-    """Every pull request Dependabot opened in the repository, open or closed."""
-    code, out = gh(
-        "api",
-        "graphql",
-        "--paginate",
-        "--slurp",
-        "-f",
-        f"q=repo:{repo} is:pr author:app/dependabot sort:created-asc",
-        "-f",
-        f"query={PRS_QUERY}",
-    )
+class SearchUnavailableError(Exception):
+    """A search whose results cannot be read in full; its message says why."""
+
+
+def _parse_utc(timestamp: str) -> datetime:
+    """Parse an ISO-8601 timestamp to whole-second UTC."""
+    parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    return parsed.astimezone(timezone.utc).replace(microsecond=0)
+
+
+def _fmt_utc(dt: datetime) -> str:
+    """Format a UTC datetime for GitHub Search created: qualifiers."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _search_pages(query_str: str, graphql: str, *paginate: str) -> list[Json]:
+    """Run one GraphQL search and return its pages, or raise SearchUnavailableError."""
+    code, out = gh("api", "graphql", *paginate, "-f", f"q={query_str}", "-f", f"query={graphql}")
     if code != 0:
-        return {"unavailable": error_message(out)}
-    return prs_from_pages(json.loads(out))
+        raise SearchUnavailableError(error_message(out))
+    try:
+        pages = _as_pages(out)
+    except (ValueError, TypeError) as exc:
+        raise SearchUnavailableError(str(exc)) from exc
+    if not pages:
+        raise SearchUnavailableError("GraphQL search returned no pages")
+    return pages
+
+
+def _search_count(query_str: str) -> tuple[int, str | None]:
+    """Return (issueCount, oldest createdAt) for a search query."""
+    pages = _search_pages(query_str, PRS_COUNT_QUERY)
+    try:
+        search = _extract_search(pages[0])
+        count = int(search.get("issueCount", 0))
+    except (ValueError, TypeError) as exc:
+        raise SearchUnavailableError(str(exc)) from exc
+    nodes = [n for n in (search.get("nodes") or []) if n and n.get("createdAt")]
+    return count, (nodes[0]["createdAt"] if nodes else None)
+
+
+def _fetch_search_window(query_str: str) -> list[Json]:
+    """Fetch all pages of one search window expected to hold fewer than SEARCH_LIMIT PRs."""
+    pages = _search_pages(query_str, PRS_QUERY, "--paginate", "--slurp")
+    try:
+        last_search = _extract_search(pages[-1])
+        issue_count = int(last_search.get("issueCount", 0))
+        prs = prs_from_pages(pages)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise SearchUnavailableError(str(exc)) from exc
+    has_next = bool((last_search.get("pageInfo") or {}).get("hasNextPage"))
+    if issue_count >= SEARCH_LIMIT or len(prs) >= SEARCH_LIMIT or has_next:
+        raise SearchUnavailableError(
+            f"search limit reached (issueCount={issue_count}, fetched={len(prs)}, "
+            f"hasNextPage={has_next})"
+        )
+    return prs
+
+
+def _partitioned_prs(base_q: str, oldest: str | None, total: int) -> list[Json]:
+    """Fetch a search too big for one query, halving created: windows until each fits."""
+    if not oldest:
+        raise SearchUnavailableError(
+            f"search limit exceeded ({total} PRs) and oldest PR date unavailable"
+        )
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    stack = [(_parse_utc(oldest), now + timedelta(seconds=1))]
+    windows_checked = 0
+    dedup: dict[int, Json] = {}
+    while stack:
+        lo, hi = stack.pop()
+        windows_checked += 1
+        if windows_checked > MAX_SEARCH_WINDOWS:
+            raise SearchUnavailableError(
+                f"search partitioning exceeded {MAX_SEARCH_WINDOWS} windows "
+                f"(total reported: {total})"
+            )
+        window_q = f"{base_q} created:{_fmt_utc(lo)}..{_fmt_utc(hi)}"
+        w_total, _ = _search_count(window_q)
+        if w_total == 0:
+            continue
+        if w_total < SEARCH_SPLIT_THRESHOLD:
+            dedup.update((pr["number"], pr) for pr in _fetch_search_window(window_q))
+            continue
+        span_seconds = int((hi - lo).total_seconds())
+        if span_seconds <= 0:
+            raise SearchUnavailableError(
+                f"search limit exceeded ({w_total} PRs in single second {_fmt_utc(lo)})"
+            )
+        mid = lo + timedelta(seconds=span_seconds // 2)
+        # Push right half first so left half is processed chronologically.
+        stack.append((mid + timedelta(seconds=1), hi))
+        stack.append((lo, mid))
+    return sorted(dedup.values(), key=lambda p: p["number"])
+
+
+def dependabot_prs(repo: str) -> list[Json] | Unavailable:
+    """Every pull request Dependabot opened in the repository, open or closed.
+
+    Search stops at 1000 results, so a repository with SEARCH_SPLIT_THRESHOLD or more
+    Dependabot PRs is read in created: date windows. GraphQL errors and windows that cannot be
+    split further make the source unavailable rather than silently incomplete.
+    """
+    base_q = f"repo:{repo} is:pr author:app/dependabot sort:created-asc"
+    try:
+        total, oldest = _search_count(base_q)
+        if total < SEARCH_SPLIT_THRESHOLD:
+            return _fetch_search_window(base_q) if total else []
+        return _partitioned_prs(base_q, oldest, total)
+    except SearchUnavailableError as exc:
+        return {"unavailable": str(exc)}
 
 
 def repository_visibility(repo: str) -> str:

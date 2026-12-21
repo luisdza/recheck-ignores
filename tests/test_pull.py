@@ -1,5 +1,7 @@
 """Pulling from GitHub, with gh faked."""
 
+import json
+
 import github_pull
 
 
@@ -61,3 +63,53 @@ def test_private_source_cannot_be_sent_to_public_issue_repo(monkeypatch):
     error = github_pull.check_issue_destination("owner/private", "owner/public")
     assert error is not None
     assert "Refusing" in error
+
+
+def test_error_message_reads_graphql_errors_given_as_strings_or_objects():
+    assert github_pull.error_message('{"errors": ["rate limited"]}') == "rate limited"
+    assert github_pull.error_message('[{"errors": [{"message": "bad query"}]}]') == "bad query"
+    assert github_pull.error_message('{"message": "Not Found"}') == "Not Found"
+    assert github_pull.error_message("gh: plain failure") == "gh: plain failure"
+
+
+def search_page(nodes):
+    return {
+        "data": {
+            "search": {
+                "issueCount": len(nodes),
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": nodes,
+            }
+        }
+    }
+
+
+def test_a_search_over_the_limit_is_read_in_date_windows(monkeypatch):
+    created = {1: "2020-01-01T00:00:00Z", 2: "2020-06-01T00:00:00Z"}
+    windows = []
+
+    def fake_gh(*args):
+        q = next(a[2:] for a in args if a.startswith("q="))
+        found = list(created)
+        if "created:" in q:
+            lo, hi = q.split("created:")[1].split("..")
+            windows.append((lo, hi))
+            found = [n for n, t in created.items() if lo <= t <= hi]
+        if "--paginate" in args:
+            nodes = [{**node(n, "OPEN"), "createdAt": created[n]} for n in found]
+            return 0, json.dumps([search_page(nodes)])
+        return 0, json.dumps(search_page([{"createdAt": created[n]} for n in found]))
+
+    monkeypatch.setattr(github_pull, "gh", fake_gh)
+    monkeypatch.setattr(github_pull, "SEARCH_SPLIT_THRESHOLD", 2)
+    prs = github_pull.dependabot_prs("owner/site")
+    assert isinstance(prs, list), prs
+    assert [p["number"] for p in prs] == [1, 2]
+    assert len(windows) > 1  # the whole range held too many, so it was split
+
+
+def test_a_graphql_error_makes_the_search_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        github_pull, "gh", lambda *_: (0, json.dumps({"errors": [{"message": "timeout"}]}))
+    )
+    assert github_pull.dependabot_prs("owner/site") == {"unavailable": "timeout"}
