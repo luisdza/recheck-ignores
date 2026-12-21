@@ -30,6 +30,8 @@ they were made, in GitHub.
 
 A composite action: Python 3.10+, standard library only, and the [GitHub CLI](https://cli.github.com/).
 
+**Documentation:** <https://luisdza.github.io/recheck-ignores/>
+
 ## What it reads
 
 From one repository, through `gh`:
