@@ -78,6 +78,27 @@ def dependabot_prs(repo: str) -> list | dict:
     return prs_from_pages(json.loads(out))
 
 
+def repository_visibility(repo: str) -> str:
+    """Return public/private, or unavailable if the repository cannot be inspected."""
+    code, out = gh("api", f"repos/{repo}")
+    if code != 0:
+        return "unavailable"
+    meta = json.loads(out)
+    return "private" if meta.get("private") or meta.get("visibility") in ("private", "internal") else "public"
+
+
+def check_issue_destination(source_repo: str, issues_repo: str) -> str | None:
+    """Refuse to copy private-repository findings into a public issue repository."""
+    source = repository_visibility(source_repo)
+    destination = repository_visibility(issues_repo)
+    if source == "private" and destination == "public":
+        return (f"Refusing to open issues for private repository {source_repo} in public "
+                f"repository {issues_repo}")
+    if source == "unavailable" or destination == "unavailable":
+        return "Cannot verify repository visibility before opening issues"
+    return None
+
+
 def pull(repo: str) -> dict:
     code, out = gh("api", f"repos/{repo}")
     if code != 0:

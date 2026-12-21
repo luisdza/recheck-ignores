@@ -63,6 +63,37 @@ def test_never_closes_an_issue_whose_source_could_not_be_read():
     assert done["closed"] == []
 
 
+def test_updates_issue_when_body_changes_but_triggers_do_not():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-package-npm-tar"]
+    old_body = issues.body(d, "owner/site")
+    gh = FakeGh([{"number": 3, "title": issues.title(d),
+                  "body": old_body.replace("EPSS 42%", "EPSS 41%")}])
+    done = issues.sync(decisions(), "owner/site", "owner/site", ALL, gh)
+    assert done["updated"] == ["dependabot-package-npm-tar"]
+
+
+def test_does_not_trust_a_forged_marker_for_a_different_title():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-package-npm-tar"]
+    forged = {"number": 3, "title": "[not-this-decision] unrelated",
+              "body": issues.body(d, "owner/site")}
+    gh = FakeGh([forged])
+    done = issues.sync(decisions(), "owner/site", "owner/site", ALL, gh)
+    assert "dependabot-package-npm-tar" in done["opened"]
+    assert done["closed"] == []
+
+
+def test_untrusted_comment_text_is_sanitized():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-alert-2"]
+    d.reason = "@security [click](https://example.invalid)\nsecond line"
+    body = issues.body(d, "owner/site")
+    assert "@\u200bsecurity" in body
+    assert "\\[click" in body
+    assert "\nsecond line" not in body
+
+
 def test_ignores_issues_about_another_repository():
     ds = {d.id: d for d in decisions()}
     gh = FakeGh([issue_for(ds["dependabot-package-npm-tar"], 4, repo="owner/other")])

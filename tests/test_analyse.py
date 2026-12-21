@@ -5,7 +5,7 @@ import sys
 
 import analyse
 from conftest import SCRIPTS
-from sample import data
+from sample import data, pr
 
 
 def flagged(d=None, **policy):
@@ -54,6 +54,33 @@ def test_without_the_sbom_an_upgrade_by_hand_cannot_be_seen():
 def test_the_review_window_is_configurable():
     assert flagged(review_days=10)["dependabot-alert-1"] == ["review_due"]
     assert flagged()["code-scanning-20"] == ["review_due"]   # 151 days ago
+
+
+def test_invalid_policy_values_are_rejected():
+    import pytest
+    with pytest.raises(ValueError):
+        analyse.Policy(review_days=0)
+    with pytest.raises(ValueError):
+        analyse.Policy(epss=-0.1)
+    with pytest.raises(ValueError):
+        analyse.Policy(epss=1.1)
+
+
+def test_version_comparison_normalizes_segments():
+    assert analyse.version("1.2") == analyse.version("1.2.0")
+    assert analyse.version("1.2.3.4") is not None
+
+
+def test_prerelease_is_not_treated_as_a_stable_upgrade():
+    assert analyse.version("2.0.0-rc.1") < analyse.version("2.0.0")
+    d = data()
+    d["dependabot_prs"] = [
+        pr(16, "Bump framework from 2.0.0 to 2.0.0", "CLOSED",
+           "2026-05-01T00:00:00Z", "2026-05-02T00:00:00Z", "dave")
+    ]
+    d["sbom"] = {"packages": [{"name": "npm:framework", "versionInfo": "2.0.0-rc.1"}]}
+    found = analyse.analyse(d)
+    assert any(x.id == "dependabot-pr-16" for x in found)
 
 
 def test_a_secret_closed_without_revoking_that_still_works_is_flagged():

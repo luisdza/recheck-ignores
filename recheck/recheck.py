@@ -20,6 +20,7 @@ import json
 import os
 import sys
 from pathlib import Path
+import math
 
 sys.dont_write_bytecode = True   # keep __pycache__ out of the action folder
 
@@ -30,6 +31,26 @@ from analyse import Policy, analyse, available
 LABELS = {"dependabot_alerts": "Dependabot alerts", "dependabot_prs": "Dependabot pull requests",
           "code_scanning_alerts": "Code scanning alerts", "secret_scanning_alerts": "Secret scanning alerts",
           "sbom": "Dependency graph (SBOM)"}
+
+
+def positive_int(value: str) -> int:
+    try:
+        result = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if result < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return result
+
+
+def probability(value: str) -> float:
+    try:
+        result = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a number between 0 and 1") from exc
+    if not math.isfinite(result) or not 0 <= result <= 1:
+        raise argparse.ArgumentTypeError("must be a number between 0 and 1")
+    return result
 
 
 def report(data: dict, decisions) -> str:
@@ -58,9 +79,9 @@ def main() -> None:
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--load", type=Path, help="analyse a pull saved with --save instead of pulling")
     ap.add_argument("--save", type=Path, help="folder to save the pull in (keep it private)")
-    ap.add_argument("--review-days", type=int, default=Policy.review_days,
+    ap.add_argument("--review-days", type=positive_int, default=Policy.review_days,
                     help="recheck every explicit decision after this many days (default: %(default)s)")
-    ap.add_argument("--epss", type=float, default=Policy.epss,
+    ap.add_argument("--epss", type=probability, default=Policy.epss,
                     help="EPSS probability that counts as likely exploitation (default: %(default)s)")
     ap.add_argument("--open-issues", action="store_true", help="open, update and close issues with gh")
     ap.add_argument("--issues-repo", default=os.environ.get("GITHUB_REPOSITORY"),
@@ -86,6 +107,9 @@ def main() -> None:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(text)
     if args.open_issues:
+        destination_error = github_pull.check_issue_destination(data["repo"], args.issues_repo or data["repo"])
+        if destination_error:
+            raise SystemExit(destination_error)
         loaded = {s for s in github_pull.SOURCES if available(data, s)}
         done = issues.sync(decisions, data["repo"], args.issues_repo or data["repo"], loaded)
         print(", ".join(f"{k}: {len(v)}" for k, v in done.items()), "issues")

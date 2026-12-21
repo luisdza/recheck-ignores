@@ -73,6 +73,10 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 | `review-days` | `90` | recheck every explicit decision after this many days |
 | `epss` | `0.1` | EPSS probability that counts as likely exploitation |
 
+The action rejects negative or non-numeric review windows and EPSS values outside `0` to `1`.
+It refuses private-repository issue syncs whose destination repository is public, and strips or
+escapes untrusted text before placing it in issue bodies.
+
 **Which token.** The run's own token, with the example's permissions, reads the repository's Dependabot
 alerts and pull requests, code scanning alerts and SBOM. GitHub does not let it read secret scanning
 alerts. To read those, or another repository, pass a fine-grained personal access token as
@@ -113,6 +117,9 @@ pytest -q
 ```
 
 The tests run the analysis and the issue sync on a synthetic pull, with `gh` faked.
+
+Dependabot checks GitHub Actions and the development dependencies weekly. Its Python updates
+may raise the minimum pytest version; CI checks compatibility with the supported Python versions.
 
 ## Limits
 

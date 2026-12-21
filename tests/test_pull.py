@@ -19,3 +19,14 @@ def test_pages_become_one_sorted_list_with_who_closed_each():
     assert (prs[0]["closedBy"], prs[0]["closedByBot"]) == ("carol", False)
     assert (prs[2]["closedBy"], prs[2]["closedByBot"]) == ("dependabot", True)
     assert prs[1]["closedBy"] is None and prs[0]["comments"][0]["author"] is None
+
+
+def test_private_source_cannot_be_sent_to_public_issue_repo(monkeypatch):
+    visibilities = {
+        "owner/private": (0, '{"private": true, "visibility": "private"}'),
+        "owner/public": (0, '{"private": false, "visibility": "public"}'),
+    }
+    monkeypatch.setattr(github_pull, "gh",
+                        lambda *args: visibilities[args[-1].rsplit("repos/", 1)[-1]])
+    error = github_pull.check_issue_destination("owner/private", "owner/public")
+    assert "Refusing" in error

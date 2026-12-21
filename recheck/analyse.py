@@ -10,6 +10,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
+import math
 from urllib.parse import quote
 
 BUMP = re.compile(r"bump (\S+) from (\S+) to (\S+)", re.IGNORECASE)
@@ -22,6 +23,14 @@ class Policy:
     review_days: int = 90     # every explicit decision is looked at again after this
     sla_days: dict = field(default_factory=lambda: {"critical": 7, "high": 30, "medium": 90, "low": 180})
     epss: float = 0.1         # EPSS probability (0-1) that counts as likely exploitation
+
+    def __post_init__(self) -> None:
+        if isinstance(self.review_days, bool) or not isinstance(self.review_days, int) or self.review_days < 1:
+            raise ValueError("review-days must be a positive integer")
+        if not isinstance(self.epss, (int, float)) or isinstance(self.epss, bool):
+            raise ValueError("epss must be a number between 0 and 1")
+        if not math.isfinite(float(self.epss)) or not 0 <= float(self.epss) <= 1:
+            raise ValueError("epss must be a number between 0 and 1")
 
 
 @dataclass
@@ -41,9 +50,24 @@ def ts(text: str | None) -> datetime | None:
     return datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
 
 
-def version(v: str | None) -> tuple[int, ...] | None:
-    m = re.fullmatch(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?", (v or "").strip())
-    return tuple(int(g or 0) for g in m.groups()) if m else None
+def version(v: str | None) -> tuple | None:
+    text = (v or "").strip()
+    m = re.fullmatch(
+        r"v?(\d+(?:\.\d+){0,4})(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?",
+        text,
+        re.IGNORECASE,
+    )
+    if not m:
+        return None
+    parts = [int(part) for part in m.group(1).split(".")]
+    release = tuple((parts + [0] * 5)[:5])
+    if not m.group(2):
+        return release, (1, ())
+    prerelease = tuple(
+        (0, int(part)) if part.isdigit() else (1, part.lower())
+        for part in m.group(2).split(".")
+    )
+    return release, (0, prerelease)
 
 
 def epss(alert: dict) -> float | None:
@@ -191,10 +215,13 @@ def held_back_updates(rules: Rules, prs: list, installed: dict[str, str]) -> lis
             continue
         said = [c["body"].strip() for c in p["comments"] if c["author"] == p["closedBy"]]
         ignored = any(c["body"].lstrip().startswith("@dependabot ignore") for c in p["comments"])
+        evidence_caveat = (" (closure comment evidence may be truncated; verify on GitHub)"
+                           if len(p["comments"]) >= 20 else "")
         d = Decision(f"dependabot-pr-{p['number']}", "dependabot_prs", f"{name} held at {have or old}, not {new}",
-                     p["url"], p["closedBy"], ts(p["closedAt"]),
+                     p["url"], p["closedBy"], ts(p["closedAt"]) or ts(p["createdAt"]),
                      (said[-1] if said else "closed without a comment")
-                     + (" (Dependabot told to ignore it, so no newer pull request will come)" if ignored else ""))
+                     + (" (Dependabot told to ignore it, so no newer pull request will come)" if ignored else "")
+                     + evidence_caveat)
         rules.no_reason(d, said, "closed")
         newer = [i for i in later if ts(i[0]["createdAt"]) > d.decided_at]
         if newer:
