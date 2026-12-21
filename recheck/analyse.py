@@ -112,7 +112,11 @@ def _format_installed_key(eco: str, name: str) -> str:
 def pr_ecosystem(pr: Json) -> str:
     """Extract canonical ecosystem from a Dependabot PR's headRefName, if present."""
     head = pr.get("headRefName") or ""
-    if not head.startswith("dependabot"):
+    for separator in ("-", "_"):
+        for alias in sorted(ECOSYSTEM_ALIASES, key=len, reverse=True):
+            if head.startswith(f"dependabot{separator}{alias}{separator}"):
+                return norm_ecosystem(alias)
+    if not head.startswith("dependabot/"):
         return ""
     parts = head.split("/")
     if len(parts) < BRANCH_PARTS:
