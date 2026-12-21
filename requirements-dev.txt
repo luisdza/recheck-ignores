@@ -1,1 +1,2 @@
-pytest>=9.2.0
+# What the tests need. The action itself needs nothing beyond Python's standard library.
+pytest==9.2.0

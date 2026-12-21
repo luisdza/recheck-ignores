@@ -11,29 +11,40 @@ and flags those whose reason may no longer hold. A person decides what to do abo
 
 Run by the action in action.yml, at the root of https://github.com/luisdza/recheck-ignores.
 """
+
 from __future__ import annotations
 
 __version__ = "2.0.0"
 
 import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
-import math
+from typing import TYPE_CHECKING
 
-sys.dont_write_bytecode = True   # keep __pycache__ out of the action folder
+# Before the sibling imports below: keep __pycache__ out of the action folder.
+sys.dont_write_bytecode = True
 
-import github_pull
-import issues
-from analyse import Policy, analyse, available
+import github_pull  # noqa: E402
+import issues  # noqa: E402
+from analyse import Json, Policy, analyse, available  # noqa: E402
 
-LABELS = {"dependabot_alerts": "Dependabot alerts", "dependabot_prs": "Dependabot pull requests",
-          "code_scanning_alerts": "Code scanning alerts", "secret_scanning_alerts": "Secret scanning alerts",
-          "sbom": "Dependency graph (SBOM)"}
+if TYPE_CHECKING:
+    from analyse import Decision
+
+LABELS = {
+    "dependabot_alerts": "Dependabot alerts",
+    "dependabot_prs": "Dependabot pull requests",
+    "code_scanning_alerts": "Code scanning alerts",
+    "secret_scanning_alerts": "Secret scanning alerts",
+    "sbom": "Dependency graph (SBOM)",
+}
 
 
 def positive_int(value: str) -> int:
+    """Argparse type: a whole number of 1 or more."""
     try:
         result = int(value)
     except ValueError as exc:
@@ -44,6 +55,7 @@ def positive_int(value: str) -> int:
 
 
 def probability(value: str) -> float:
+    """Argparse type: a number from 0 to 1."""
     try:
         result = float(value)
     except ValueError as exc:
@@ -53,39 +65,88 @@ def probability(value: str) -> float:
     return result
 
 
-def report(data: dict, decisions) -> str:
+def report(data: Json, decisions: list[Decision]) -> str:
+    """The Markdown report: what was read, what needs another look, and every decision."""
     flagged = [d for d in decisions if d.triggers]
-    lines = [f"## Security recheck: {data['repo']}", "", f"Pulled {data['pulled_at']}.", "",
-             "| Source | State |", "|---|---|"]
+    missing = [label for source, label in LABELS.items() if not available(data, source)]
+    lines = [
+        f"## Security recheck: {data['repo']}",
+        "",
+        f"Pulled {data['pulled_at']}.",
+        "",
+        f"**Coverage: {len(LABELS) - len(missing)} of {len(LABELS)} sources checked.**",
+        "",
+    ]
+    if missing:
+        lines += [
+            (
+                f"**Incomplete coverage:** {', '.join(missing)} unavailable. "
+                "Results are based only on the sources that were checked."
+            ),
+            "",
+        ]
+    lines += ["| Source | State |", "|---|---|"]
     for source, label in LABELS.items():
         value = data.get(source)
-        state = (f"unavailable ({value['unavailable']})" if isinstance(value, dict) and "unavailable" in value
-                 else f"{len(value.get('packages', []))} packages" if source == "sbom" else f"{len(value)} read")
+        if label in missing:
+            reason = value.get("unavailable", "no data") if isinstance(value, dict) else "no data"
+            state = f"unavailable ({reason})"
+        else:
+            state = (
+                f"{len(data[source]['packages'])} packages"
+                if source == "sbom"
+                else f"{len(data[source])} read"
+            )
         lines.append(f"| {label} | {state} |")
     lines += ["", f"### Needs another look ({len(flagged)} of {len(decisions)} decisions)", ""]
-    lines += [f"- **[{d.id}]({d.url})** {d.subject}: " + "; ".join(f"`{t}` {why}" for t, why in d.triggers)
-              for d in flagged] or ["Every decision's reason still holds."]
+    lines += [
+        f"- **[{d.id}]({d.url})** {d.subject}: "
+        + "; ".join(f"`{t}` {why}" for t, why in d.triggers)
+        for d in flagged
+    ] or ["No decisions met the review criteria in the available sources."]
     if decisions:
-        lines += ["", "### Every decision not to fix", "",
-                  "| Decision | What | Decided by | Since | Recorded reason |", "|---|---|---|---|---|"]
-        lines += [f"| {d.id} | {d.subject} | {d.decided_by or '*nobody*'} | {d.decided_at:%Y-%m-%d} | "
-                  f"{d.reason.replace('|', '/').replace(chr(10), ' ')} |" for d in decisions]
+        lines += [
+            "",
+            "### Every decision not to fix",
+            "",
+            "| Decision | What | Decided by | Since | Recorded reason |",
+            "|---|---|---|---|---|",
+        ]
+        lines += [
+            f"| {d.id} | {d.subject} | {d.decided_by or '*nobody*'} | {d.decided_at:%Y-%m-%d} | "
+            f"{d.reason.replace('|', '/').replace(chr(10), ' ')} |"
+            for d in decisions
+        ]
     return "\n".join(lines) + "\n"
 
 
 def main() -> None:
+    """Pull or load, analyse, report, and optionally sync issues."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("repo", nargs="?", help="OWNER/REPO to pull from")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--load", type=Path, help="analyse a pull saved with --save instead of pulling")
     ap.add_argument("--save", type=Path, help="folder to save the pull in (keep it private)")
-    ap.add_argument("--review-days", type=positive_int, default=Policy.review_days,
-                    help="recheck every explicit decision after this many days (default: %(default)s)")
-    ap.add_argument("--epss", type=probability, default=Policy.epss,
-                    help="EPSS probability that counts as likely exploitation (default: %(default)s)")
-    ap.add_argument("--open-issues", action="store_true", help="open, update and close issues with gh")
-    ap.add_argument("--issues-repo", default=os.environ.get("GITHUB_REPOSITORY"),
-                    help="where to open issues (default: $GITHUB_REPOSITORY, else the pulled repo)")
+    ap.add_argument(
+        "--review-days",
+        type=positive_int,
+        default=Policy.review_days,
+        help="recheck every explicit decision after this many days (default: %(default)s)",
+    )
+    ap.add_argument(
+        "--epss",
+        type=probability,
+        default=Policy.epss,
+        help="EPSS probability that counts as likely exploitation (default: %(default)s)",
+    )
+    ap.add_argument(
+        "--open-issues", action="store_true", help="open, update and close issues with gh"
+    )
+    ap.add_argument(
+        "--issues-repo",
+        default=os.environ.get("GITHUB_REPOSITORY"),
+        help="where to open issues (default: $GITHUB_REPOSITORY, else the pulled repo)",
+    )
     args = ap.parse_args()
     if bool(args.repo) == bool(args.load):
         ap.error("give OWNER/REPO or --load, not both")
@@ -104,10 +165,12 @@ def main() -> None:
     text = report(data, decisions)
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a", encoding="utf-8") as f:
+        with Path(summary).open("a", encoding="utf-8") as f:
             f.write(text)
     if args.open_issues:
-        destination_error = github_pull.check_issue_destination(data["repo"], args.issues_repo or data["repo"])
+        destination_error = github_pull.check_issue_destination(
+            data["repo"], args.issues_repo or data["repo"]
+        )
         if destination_error:
             raise SystemExit(destination_error)
         loaded = {s for s in github_pull.SOURCES if available(data, s)}

@@ -1,0 +1,14 @@
+rules:
+  # GitHub documents `uses: $/path` only for an action in a subfolder; this repository's
+  # action is at the root. `uses: ./` after a checkout without credentials runs the same code.
+  self-repository:
+    disable: true
+
+  # examples/security-recheck.yml is copied into other repositories, and a commit hash there
+  # would go stale with each release. It names the v1 tag and says how to pin a commit.
+  # Every other action must still be pinned to a commit.
+  unpinned-uses:
+    config:
+      policies:
+        "luisdza/recheck-ignores": ref-pin
+        "*": hash-pin

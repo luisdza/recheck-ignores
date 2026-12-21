@@ -4,11 +4,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # let a bad or hijacked release be caught before it lands here
     open-pull-requests-limit: 5
 
   - package-ecosystem: pip
-    directory: /
+    directory: /        # requirements-dev.txt and requirements-lint.txt
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     versioning-strategy: increase
     open-pull-requests-limit: 5

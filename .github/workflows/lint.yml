@@ -1,0 +1,41 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read   # the checkout
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - run: pip install -r requirements-lint.txt
+      - name: ruff (every rule; settings in pyproject.toml)
+        run: ruff check --output-format=github .
+      - name: ruff format
+        run: ruff format --check --diff .
+      - name: mypy --strict
+        run: mypy
+      - name: actionlint and shellcheck
+        run: actionlint .github/workflows/*.yml examples/*.yml
+      - name: zizmor
+        run: zizmor --persona=auditor --format=github . examples/*.yml
+        env:
+          GH_TOKEN: ${{ github.token }}   # online checks: impostor commits, known-vulnerable actions

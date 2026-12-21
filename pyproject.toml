@@ -1,0 +1,56 @@
+# Lint and type-check settings. The action itself needs nothing from here: it runs the
+# scripts in recheck/ with the runner's own Python. CI runs the tools in requirements-dev.txt.
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["recheck", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D203",   # conflicts with D211 (no blank line before a class docstring)
+    "D213",   # conflicts with D212 (summary on the first line)
+    "COM812", # conflicts with the formatter
+    "CPY001", # LICENSE covers the repository; no per-file headers
+    "INP001", # recheck/ is a folder of scripts the action runs, not a package
+    "TRY003", # short messages at the raise site read better than an exception class each
+    "EM101",  # same: no need to assign a message to a variable before raising
+    "EM102",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"recheck/recheck.py" = ["T201"] # a command-line tool: it prints its report
+"tests/**" = [
+    "S101",    # pytest asserts
+    "D1",      # test names say what they check
+    "ANN",     # mypy still checks test bodies (check_untyped_defs)
+    "PLR2004", # expected values in tests are meant to be literal
+    "FBT",     # sample builders take flags
+    "PLR0913", # sample builders take one argument per field of the record they build
+    "PLR0917",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+mypy_path = ["recheck", "tests"]
+files = ["recheck", "tests"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["test_analyse", "test_issues", "test_pull", "conftest", "sample"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

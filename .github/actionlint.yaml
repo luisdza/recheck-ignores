@@ -1,0 +1,6 @@
+# actionlint's list of GITHUB_TOKEN permission scopes predates `vulnerability-alerts`, which
+# GitHub documents and accepts: it is what lets the token read Dependabot alerts.
+paths:
+  "**/*.yml":
+    ignore:
+      - 'unknown permission scope "vulnerability-alerts"'

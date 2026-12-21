@@ -5,12 +5,7 @@ on:
     - cron: "17 5 * * *"   # daily, off the hour: GitHub delays, and may drop, runs at busy times
   workflow_dispatch:
 
-permissions:
-  contents: read               # the dependency graph (SBOM)
-  pull-requests: read          # Dependabot pull requests
-  vulnerability-alerts: read   # Dependabot alerts
-  security-events: read        # code scanning alerts
-  issues: write                # one issue per decision that needs another look
+permissions: {}   # nothing by default; the job asks for what it needs
 
 concurrency:
   group: security-recheck
@@ -18,9 +13,18 @@ concurrency:
 
 jobs:
   recheck:
+    name: Recheck decisions not to fix
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read               # the dependency graph (SBOM)
+      pull-requests: read          # Dependabot pull requests
+      vulnerability-alerts: read   # Dependabot alerts
+      security-events: read        # code scanning alerts
+      issues: write                # one issue per decision that needs another look
     steps:
+      # A tag can be moved. To pin, use the commit `git rev-parse "v1^{commit}"` prints, or
+      # record it in an actions lockfile.
       - uses: luisdza/recheck-ignores@v1
         # with:
         #   read-token: ${{ secrets.SECURITY_READ_TOKEN }}   # to read secret scanning alerts too

@@ -1,0 +1,7 @@
+# The linters the Lint workflow runs; pinned, and kept current by Dependabot.
+-r requirements-dev.txt   # mypy reads pytest's types when it checks the tests
+actionlint-py==1.7.12.25
+mypy==2.5.0
+ruff==0.17.8
+shellcheck-py==0.12.0.1   # actionlint runs it on every run: step
+zizmor==1.33.1

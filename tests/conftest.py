@@ -1,8 +1,9 @@
 """Put the deployable scripts, and the sample, on the import path."""
+
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True   # keep __pycache__ out of the action
+sys.dont_write_bytecode = True  # keep __pycache__ out of the action
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "recheck"
 sys.path.insert(0, str(SCRIPTS))

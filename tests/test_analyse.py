@@ -1,9 +1,13 @@
-"""What the analysis flags, on a synthetic pull. Run: pytest -q"""
+"""What the analysis flags, on a synthetic pull."""
+
 import json
 import subprocess
 import sys
 
+import pytest
+
 import analyse
+import recheck
 from conftest import SCRIPTS
 from sample import data, pr
 
@@ -15,8 +19,15 @@ def flagged(d=None, **policy):
 
 def test_finds_every_decision_and_only_decisions():
     assert set(flagged()) == {
-        "dependabot-alert-1", "dependabot-alert-2", "dependabot-package-npm-minimist", "dependabot-package-npm-tar",
-        "dependabot-pr-10", "code-scanning-20", "code-scanning-21", "secret-scanning-30"}
+        "dependabot-alert-1",
+        "dependabot-alert-2",
+        "dependabot-package-npm-minimist",
+        "dependabot-package-npm-tar",
+        "dependabot-pr-10",
+        "code-scanning-20",
+        "code-scanning-21",
+        "secret-scanning-30",
+    }
 
 
 def test_a_recent_dismissal_with_a_reason_holds():
@@ -29,7 +40,7 @@ def test_an_old_dismissal_without_a_comment_and_with_a_newer_advisory_is_flagged
 
 def test_open_alerts_are_grouped_per_package_and_flagged_past_their_severity_limit():
     assert flagged()["dependabot-package-npm-tar"] == ["likely_exploited", "past_due"]
-    assert flagged()["dependabot-package-npm-minimist"] == []   # medium, 12 days old
+    assert flagged()["dependabot-package-npm-minimist"] == []  # medium, 12 days old
     assert flagged(epss=0.5)["dependabot-package-npm-tar"] == ["past_due"]
     tar = next(d for d in analyse.analyse(data()) if d.id == "dependabot-package-npm-tar")
     assert tar.subject == "tar: 2 open alerts, worst critical"
@@ -38,6 +49,141 @@ def test_open_alerts_are_grouped_per_package_and_flagged_past_their_severity_lim
 
 def test_a_held_back_update_reopens_when_a_newer_version_is_proposed():
     assert flagged()["dependabot-pr-10"] == ["newer_version"]
+
+
+def grouped_pr(number, state, created, body, closed=None, closed_by=None, bot=False):
+    p = pr(
+        number,
+        "Bump the dependencies group across 1 directory with 2 updates",
+        state,
+        created,
+        closed,
+        closed_by,
+        bot,
+    )
+    p["body"] = body
+    return p
+
+
+GROUP_BODY = """Bumps two dependencies.
+
+Updates `minimist` from 1.0.0 to 2.0.0
+<details>
+Updates `not-a-dependency` from 1.0.0 to 2.0.0
+</details>
+Updates `tar` from 3.0.0 to 4.0.0
+"""
+
+
+def test_grouped_body_parses_scoped_names_and_ignores_fenced_release_notes():
+    body = (
+        "Updates `@scope/pkg` from 1.0.0 to 2.0.0\n"
+        "```markdown\nUpdates `not-a-dependency` from 1.0.0 to 2.0.0\n```\n"
+        "Updates `actions/setup-go` from 5.0.0 to 6.0.0\n"
+    )
+    p = grouped_pr(40, "OPEN", "2026-01-01T00:00:00Z", body)
+    assert analyse.pr_updates(p) == (
+        [("@scope/pkg", "1.0.0", "2.0.0"), ("actions/setup-go", "5.0.0", "6.0.0")],
+        False,
+    )
+
+
+def test_grouped_closed_pr_is_one_decision_with_package_specific_evidence():
+    d = data()
+    d["dependabot_prs"] = [
+        grouped_pr(
+            40, "CLOSED", "2026-01-01T00:00:00Z", GROUP_BODY, "2026-02-01T00:00:00Z", "carol"
+        ),
+        pr(41, "Bump tar from 3.0.0 to 5.0.0", "OPEN", "2026-05-01T00:00:00Z"),
+    ]
+    d["sbom"] = {
+        "packages": [
+            {"name": "npm:minimist", "versionInfo": "1.0.0"},
+            {"name": "npm:tar", "versionInfo": "3.0.0"},
+        ]
+    }
+    found = [x for x in analyse.analyse(d) if x.source == "dependabot_prs"]
+    assert len(found) == 1
+    assert found[0].id == "dependabot-pr-40"
+    assert "minimist" in found[0].subject
+    assert "tar" in found[0].subject
+    assert "not-a-dependency" not in found[0].subject
+    assert any(t == "newer_version" and "tar" in why for t, why in found[0].triggers)
+    assert any(t == "new_advisory" and "minimist" in why for t, why in found[0].triggers)
+
+
+def test_grouped_decision_remains_until_every_package_is_superseded():
+    d = data()
+    d["dependabot_prs"] = [
+        grouped_pr(
+            40, "CLOSED", "2026-01-01T00:00:00Z", GROUP_BODY, "2026-02-01T00:00:00Z", "carol"
+        ),
+        pr(
+            41,
+            "Bump minimist from 1.0.0 to 2.1.0",
+            "MERGED",
+            "2026-03-01T00:00:00Z",
+            "2026-03-02T00:00:00Z",
+            "carol",
+        ),
+    ]
+    found = [x for x in analyse.analyse(d) if x.id == "dependabot-pr-40"]
+    assert len(found) == 1
+    assert "tar" in found[0].subject
+    assert "minimist" not in found[0].subject
+    d["sbom"] = {"packages": [{"name": "npm:tar", "versionInfo": "4.0.0"}]}
+    assert "dependabot-pr-40" not in flagged(d)
+
+
+def test_grouped_open_pr_is_associated_with_each_package():
+    d = data()
+    d["dependabot_prs"] = [grouped_pr(40, "OPEN", "2026-05-01T00:00:00Z", GROUP_BODY)]
+    found = {x.id: x for x in analyse.analyse(d)}
+    for package in ("minimist", "tar"):
+        assert "#40" in found[f"dependabot-package-npm-{package}"].reason
+        assert "would fix" not in found[f"dependabot-package-npm-{package}"].reason
+
+
+def test_unparseable_or_incomplete_group_is_flagged_instead_of_lost():
+    d = data()
+    for body in ("", "Updates `minimist` from 1.0.0 to 2.0.0"):
+        d["dependabot_prs"] = [
+            grouped_pr(40, "CLOSED", "2026-01-01T00:00:00Z", body, "2026-02-01T00:00:00Z", "carol")
+        ]
+        found = [x for x in analyse.analyse(d) if x.id == "dependabot-pr-40"]
+        assert len(found) == 1
+        assert any(t == "group_details_unavailable" for t, _ in found[0].triggers)
+
+
+def test_grouped_and_single_updates_supersede_each_other_by_package():
+    d = data()
+    d["dependabot_prs"] = [
+        pr(
+            40,
+            "Bump minimist from 1.0.0 to 2.0.0",
+            "CLOSED",
+            "2026-01-01T00:00:00Z",
+            "2026-02-01T00:00:00Z",
+            "carol",
+        ),
+        grouped_pr(41, "OPEN", "2026-03-01T00:00:00Z", GROUP_BODY),
+    ]
+    found = {x.id: x for x in analyse.analyse(d)}
+    assert any(
+        t == "newer_version" and "#41" in why for t, why in found["dependabot-pr-40"].triggers
+    )
+    d["dependabot_prs"][1]["state"] = "MERGED"
+    assert "dependabot-pr-40" not in flagged(d)
+
+
+def test_duplicate_group_package_names_remain_flagged_when_one_copy_was_updated():
+    d = data()
+    body = "Updates `tar` from 1.0.0 to 2.0.0\nUpdates `tar` from 2.0.0 to 3.0.0\n"
+    d["dependabot_prs"] = [
+        grouped_pr(40, "CLOSED", "2026-01-01T00:00:00Z", body, "2026-02-01T00:00:00Z", "carol")
+    ]
+    d["sbom"] = {"packages": [{"name": "npm:tar", "versionInfo": "3.0.0"}]}
+    assert "group_details_unavailable" in flagged(d)["dependabot-pr-40"]
 
 
 def test_held_back_updates_that_were_superseded_merged_or_upgraded_by_hand_are_not_decisions():
@@ -53,17 +199,23 @@ def test_without_the_sbom_an_upgrade_by_hand_cannot_be_seen():
 
 def test_the_review_window_is_configurable():
     assert flagged(review_days=10)["dependabot-alert-1"] == ["review_due"]
-    assert flagged()["code-scanning-20"] == ["review_due"]   # 151 days ago
+    assert flagged()["code-scanning-20"] == ["review_due"]  # 151 days ago
 
 
 def test_invalid_policy_values_are_rejected():
-    import pytest
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="review-days must be"):
         analyse.Policy(review_days=0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="epss must be"):
         analyse.Policy(epss=-0.1)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="epss must be"):
         analyse.Policy(epss=1.1)
+
+
+def test_policy_values_of_the_wrong_type_are_rejected():
+    with pytest.raises(TypeError, match="review-days must be"):
+        analyse.Policy(review_days=True)
+    with pytest.raises(TypeError, match="epss must be"):
+        analyse.Policy(epss="0.1")  # type: ignore[arg-type]
 
 
 def test_version_comparison_normalizes_segments():
@@ -72,11 +224,20 @@ def test_version_comparison_normalizes_segments():
 
 
 def test_prerelease_is_not_treated_as_a_stable_upgrade():
-    assert analyse.version("2.0.0-rc.1") < analyse.version("2.0.0")
+    rc, stable = analyse.version("2.0.0-rc.1"), analyse.version("2.0.0")
+    assert rc is not None
+    assert stable is not None
+    assert rc < stable
     d = data()
     d["dependabot_prs"] = [
-        pr(16, "Bump framework from 2.0.0 to 2.0.0", "CLOSED",
-           "2026-05-01T00:00:00Z", "2026-05-02T00:00:00Z", "dave")
+        pr(
+            16,
+            "Bump framework from 2.0.0 to 2.0.0",
+            "CLOSED",
+            "2026-05-01T00:00:00Z",
+            "2026-05-02T00:00:00Z",
+            "dave",
+        )
     ]
     d["sbom"] = {"packages": [{"name": "npm:framework", "versionInfo": "2.0.0-rc.1"}]}
     found = analyse.analyse(d)
@@ -93,10 +254,48 @@ def test_an_unavailable_source_is_skipped():
     assert not any(k.startswith("dependabot-alert") for k in flagged(d))
 
 
+def test_report_prominently_shows_complete_coverage_without_a_safety_claim():
+    d = data()
+    text = recheck.report(d, [])
+    assert "**Coverage: 5 of 5 sources checked.**" in text
+    assert "No decisions met the review criteria" in text
+    assert "Every decision's reason still holds" not in text
+
+
+def test_report_warns_when_coverage_is_partial_or_absent():
+    d = data()
+    d["dependabot_alerts"] = {"unavailable": "permission denied"}
+    text = recheck.report(d, [])
+    assert "**Coverage: 4 of 5 sources checked.**" in text
+    assert "Incomplete coverage" in text
+    assert "Dependabot alerts" in text
+    assert "permission denied" in text
+    assert "Every decision's reason still holds" not in text
+
+    d["sbom"] = {}
+    text = recheck.report(d, [])
+    assert "**Coverage: 3 of 5 sources checked.**" in text
+    assert "| Dependency graph (SBOM) | unavailable (no data) |" in text
+
+    for source in recheck.LABELS:
+        d[source] = {"unavailable": "not enabled"}
+    text = recheck.report(d, [])
+    assert "**Coverage: 0 of 5 sources checked.**" in text
+    assert "Incomplete coverage" in text
+    assert "Every decision's reason still holds" not in text
+
+
 def test_the_command_line_reports_a_saved_pull(tmp_path):
     saved = tmp_path / "owner__site.json"
     saved.write_text(json.dumps(data()), encoding="utf-8")
-    out = subprocess.run([sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(saved)],
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(  # noqa: S603 -- this repository's own script, with this interpreter
+        [sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(saved)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     assert "### Needs another look (5 of 8 decisions)" in out
-    assert "**[dependabot-pr-10](https://example.invalid/pull/10)** typescript held at 5.0.0, not 6.0.0" in out
+    assert (
+        "**[dependabot-pr-10](https://example.invalid/pull/10)** "
+        "typescript held at 5.0.0, not 6.0.0" in out
+    )

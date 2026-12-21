@@ -9,13 +9,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pull-requests: read
-  vulnerability-alerts: read
-  security-events: read
+  contents: read               # the checkout, and the dependency graph (SBOM)
+  pull-requests: read          # Dependabot pull requests
+  vulnerability-alerts: read   # Dependabot alerts
+  security-events: read        # code scanning alerts
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   run:
+    name: Run the action, report only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

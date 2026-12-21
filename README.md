@@ -18,6 +18,36 @@ From one repository, through `gh`:
 - the dependency graph's SBOM, to tell which version is installed
 
 A source that is off, or that the token may not read, is reported as unavailable and skipped.
+The report prominently shows how many of the five sources were checked and warns when coverage
+is incomplete. No flags means only that the available data met none of the review criteria;
+it does not establish that the repository is safe.
+
+## Example issue
+
+This fictional example shows the decision, the signals that warrant review, and a link to the
+original alert. The signals do not prove that the original decision was wrong.
+
+> **minimist (CVE-2026-0002, high)** in `owner/site`
+>
+> ### Decision or status
+>
+> - Recorded by: bob, 2026-02-01
+> - Recorded reason or status: dismissed as tolerable\_risk: no comment
+>
+> ### Why review?
+>
+> - `no_reason`: dismissed without a comment
+> - `review_due`: decided 120 days ago; decisions are rechecked every 90 days
+> - `new_advisory`: since then: GHSA-3 (medium)
+>
+> These signals suggest a review; they do not prove a recorded decision is wrong.
+>
+> ### Next step
+>
+> [Review the alert](https://example.invalid/security/dependabot/2) and decide whether to fix it
+> or update the recorded decision.
+>
+> This issue closes after a later run finds no triggers, if the source is available.
 
 ## What counts as a decision
 
@@ -25,7 +55,7 @@ A source that is off, or that the token may not read, is reported as unavailable
 |---|---|---|
 | Alert dismissed | `dependabot-alert-n`, `code-scanning-n` | A person dismissed it |
 | Alerts left open | `dependabot-package-ECOSYSTEM-NAME`, `code-scanning-n` | Open alerts: one decision per package, since one upgrade usually fixes them all |
-| Update held back | `dependabot-pr-n` | A person closed a Dependabot PR, nothing newer was merged, and the SBOM shows the old version is still installed |
+| Update held back | `dependabot-pr-n` | A person closed a Dependabot PR, nothing newer was merged, and the SBOM shows the old version is still installed; grouped PRs are tracked as one decision |
 | Secret not revoked | `secret-scanning-n` | An open secret alert, or one closed as anything but revoked |
 
 ## What asks for another look
@@ -36,6 +66,7 @@ A source that is off, or that the token may not read, is reported as unavailable
 | `no_reason` | it was dismissed or closed without a comment |
 | `new_advisory` | a new advisory for the same package arrived after the decision |
 | `newer_version` | Dependabot proposed a newer version after a held-back update |
+| `group_details_unavailable` | a closed grouped Dependabot PR has missing or ambiguous package details |
 | `likely_exploited` | GitHub's EPSS score for the advisory is at least `--epss` (default 0.1, a 10% chance in 30 days) |
 | `past_due` | an alert has been open longer than its severity allows: critical 7 days, high 30, medium 90, low 180 |
 | `secret_active` | a secret was closed without revoking it, and GitHub's validity check says it still works |
@@ -55,7 +86,7 @@ the issues. The action needs no checkout and no setup: GitHub-hosted runners alr
 It writes the report to the job summary, then keeps the issues, labelled `security-recheck`, up to date:
 
 - a new decision that needs another look opens an issue
-- when its triggers change, the title is updated and a comment explains why
+- when review details change, the issue is updated and a comment records the current details
 - once nothing is flagged (the alert was fixed, or someone made a fresh decision), the issue is closed
   with a comment
 - issues from a source that could not be read in that run are left alone, so a lost permission never
@@ -118,12 +149,34 @@ pytest -q
 
 The tests run the analysis and the issue sync on a synthetic pull, with `gh` faked.
 
-Dependabot checks GitHub Actions and the development dependencies weekly. Its Python updates
-may raise the minimum pytest version; CI checks compatibility with the supported Python versions.
+## Lint
+
+```bash
+pip install -r requirements-lint.txt
+ruff check . && ruff format --check .
+mypy
+actionlint .github/workflows/*.yml examples/*.yml
+zizmor --persona=auditor . examples/*.yml
+```
+
+The Lint workflow runs the same checks on every push and pull request:
+
+- **ruff** with every rule on. `pyproject.toml` lists the few that are off, and why.
+- **mypy** in strict mode on the scripts, and on the bodies of the tests.
+- **actionlint**, which also runs shellcheck on each workflow's `run:` steps.
+- **zizmor**, the strictest persona, on the workflows, `action.yml`, Dependabot's settings and
+  the example. `.github/zizmor.yml` says which checks are relaxed, and why.
+
+The linters are pinned in `requirements-lint.txt`. Dependabot checks them, the tests'
+dependencies and the GitHub Actions weekly, and waits 7 days after a release before proposing
+it.
 
 ## Limits
 
-- **Only `bump X from A to B` Dependabot PR titles are read.** Grouped updates are skipped.
+- **Dependabot PRs are parsed from single-update titles or grouped-update PR bodies.** Recognized
+  group titles with missing, incomplete, or repeated package details are flagged for manual review
+  when closed. Package names are matched without ecosystem or directory context. Saved pulls made
+  before grouped support lack PR bodies and must be pulled again for complete group details.
 - **Dependabot PRs are found with GitHub search, which stops at 1000 results.**
 - **Without the SBOM, a held-back update that was later installed by hand still counts as held back.**
 - **Open code scanning alerts count only if they have a security severity.**
