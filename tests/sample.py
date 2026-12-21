@@ -1,6 +1,7 @@
 """A small synthetic pull, shaped like GitHub's responses, pulled on 2026-06-01."""
 
 import copy
+from typing import Any
 
 
 def alert(number, pkg, state, created, severity="high", **extra):
@@ -8,16 +9,18 @@ def alert(number, pkg, state, created, severity="high", **extra):
         "number": number,
         "state": state,
         "created_at": created,
-        "html_url": f"https://example.invalid/security/dependabot/{number}",
+        "html_url": f"https://github.com/owner/site/security/dependabot/{number}",
         "dependency": {"package": {"name": pkg, "ecosystem": "npm"}},
         "security_advisory": {
             "ghsa_id": f"GHSA-{number}",
             "cve_id": f"CVE-2026-{number:04}",
             "summary": "test",
+            "updated_at": "2026-06-01T00:00:00Z",
         },
         "security_vulnerability": {
             "severity": severity,
             "first_patched_version": {"identifier": "9.0.0"},
+            "package": {"name": pkg, "ecosystem": "npm"},
         },
         **extra,
     }
@@ -28,7 +31,7 @@ def pr(number, title, state, created, closed=None, closed_by=None, bot=False, co
         "number": number,
         "title": title,
         "state": state,
-        "url": f"https://example.invalid/pull/{number}",
+        "url": f"https://github.com/owner/site/pull/{number}",
         "createdAt": created,
         "closedAt": closed,
         "mergedAt": closed if state == "MERGED" else None,
@@ -38,10 +41,11 @@ def pr(number, title, state, created, closed=None, closed_by=None, bot=False, co
     }
 
 
-DATA = {
+DATA: dict[str, Any] = {
     "repo": "owner/site",
     "pulled_at": "2026-06-01T00:00:00+00:00",
-    "settings": {},
+    "settings": {"private": False},
+    "repo_id": 42,
     "dependabot_alerts": [
         # Dismissed with a reason 30 days ago: holds.
         alert(
@@ -156,7 +160,7 @@ DATA = {
             "number": 20,
             "state": "dismissed",
             "created_at": "2025-12-01T00:00:00Z",
-            "html_url": "https://example.invalid/cs/20",
+            "html_url": "https://github.com/owner/site/cs/20",
             "rule": {"id": "js/sql-injection", "security_severity_level": "high"},
             "most_recent_instance": {"location": {"path": "src/db.js"}},
             "dismissed_at": "2026-01-01T00:00:00Z",
@@ -168,7 +172,7 @@ DATA = {
             "number": 21,
             "state": "open",
             "created_at": "2026-05-25T00:00:00Z",
-            "html_url": "https://example.invalid/cs/21",
+            "html_url": "https://github.com/owner/site/cs/21",
             "rule": {"id": "js/xss", "security_severity_level": "medium"},
             "most_recent_instance": {"location": {"path": "src/view.js"}},
         },
@@ -178,7 +182,7 @@ DATA = {
             "number": 30,
             "state": "resolved",
             "created_at": "2026-05-01T00:00:00Z",
-            "html_url": "https://example.invalid/ss/30",
+            "html_url": "https://github.com/owner/site/ss/30",
             "secret_type_display_name": "AWS Access Key ID",
             "resolution": "used_in_tests",
             "resolved_at": "2026-05-02T00:00:00Z",
@@ -190,7 +194,7 @@ DATA = {
             "number": 31,
             "state": "resolved",
             "created_at": "2026-05-01T00:00:00Z",
-            "html_url": "https://example.invalid/ss/31",
+            "html_url": "https://github.com/owner/site/ss/31",
             "secret_type_display_name": "GitHub Token",
             "resolution": "revoked",
             "resolved_at": "2026-05-02T00:00:00Z",
@@ -208,5 +212,26 @@ DATA = {
 }
 
 
+def graph(packages, created="2026-06-01T00:00:00Z"):
+    result = [{**pkg, "SPDXID": f"SPDXRef-pkg-{i}"} for i, pkg in enumerate(packages)]
+    return {
+        "spdxVersion": "SPDX-2.3",
+        "SPDXID": "SPDXRef-DOCUMENT",
+        "name": "com.github.owner/site",
+        "creationInfo": {"created": created},
+        "packages": result,
+        "relationships": [
+            {
+                "spdxElementId": "SPDXRef-DOCUMENT",
+                "relatedSpdxElement": p["SPDXID"],
+                "relationshipType": "DESCRIBES",
+            }
+            for p in result
+        ],
+    }
+
+
 def data():
-    return copy.deepcopy(DATA)
+    result = copy.deepcopy(DATA)
+    result["sbom"] = graph(result["sbom"]["packages"])
+    return result

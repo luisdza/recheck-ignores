@@ -23,7 +23,7 @@ group = "How it works"
 ## Summary
 
 recheck is five Python modules in `recheck/`, run by one composite action. One run reads the
-data, refuses to continue if it would publish a private repository's findings, analyses the
+data, verifies the source and workflow publication audience, analyses the
 data into [decisions](@/glossary.md#decision), writes a report, and then keeps the issues in step.
 A source that cannot be read is reported, never closes an issue, and never supports an
 [assumption](@/glossary.md#assumption). The assumption checks read evidence through one small
@@ -81,7 +81,7 @@ sequenceDiagram
   W->>R: run, with the action's inputs
   R->>P: pull(repo)
   P-->>R: the pull: each source, or why it could not be read
-  R->>R: publication_error: stop if a private report would be public
+  R->>R: publication_error: verify same repository identity
   R->>A: analyse(pull, policy)
   A->>S: check each decision's assumptions
   S-->>A: one check per named assumption
@@ -89,7 +89,7 @@ sequenceDiagram
   R->>W: the report, to the log and the job summary
   R->>P: check_issue_destination
   R->>I: sync(decisions)
-  I-->>R: counts: opened, updated, commented, closed, duplicates
+  I-->>R: counts: opened, updated, commented, closed, deferred, ambiguous, unresolved
 ```
 
 The same information as a list:
@@ -97,15 +97,14 @@ The same information as a list:
 1. The workflow runs `recheck.py` with the action's inputs.
 2. `github_pull.py` reads every source. A source GitHub refuses is recorded with the reason.
    With `--load`, a [saved pull](@/glossary.md#pull) is read from a file instead.
-3. `recheck.py` stops if the repository is private and the workflow's repository is not, or if
+3. `recheck.py` stops if the repository and workflow identities differ, or if
    it cannot tell. This happens before anything about the findings is printed.
 4. `analyse.py` finds the decisions and their triggers, and asks `assumptions.py` to test the
    assumptions each decision's reason names.
 5. `recheck.py` writes the report to the log, and to the job summary in GitHub Actions. With the
    `untriaged` input set to anything but `true`, untriaged decisions are left out first.
-6. Only when issues are on (the `open-issues` input), `github_pull.py` checks that a private
-   repository's issues would not go to a public issues repository, and then `issues.py` keeps the
-   issues in step.
+6. Only when issues are on (the `open-issues` input), `github_pull.py` checks that the source
+   and destination repository are the same, and then `issues.py` reconciles trusted issues.
 
 ## The shape of a pull
 

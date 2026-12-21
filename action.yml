@@ -62,3 +62,4 @@ runs:
         RECHECK_UNTRIAGED: ${{ inputs.untriaged }}
         GH_TOKEN: ${{ inputs.read-token }}
         ISSUES_TOKEN: ${{ inputs.issues-token }}
+        RECHECK_DEFAULT_WRITER: ${{ inputs.issues-token == github.token }}

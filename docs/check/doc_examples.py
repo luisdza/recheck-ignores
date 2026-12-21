@@ -45,13 +45,31 @@ class FakeGh:
 
     def __init__(self, open_issues: list[Json]) -> None:
         """Answer `gh issue list` with these issues."""
-        self.open_issues = open_issues
+        self.open_issues = [
+            {
+                "user": {"id": issues.ACTIONS_BOT_ID},
+                "state": "open",
+                "updated_at": "2026-05-31T00:00:00Z",
+                **i,
+            }
+            for i in open_issues
+        ]
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str]) -> str:
         """Record one gh call, and answer it."""
         self.calls.append(args)
-        return json.dumps(self.open_issues) if args[:2] == ["issue", "list"] else ""
+        if args == ["api", "user"]:
+            return json.dumps({"id": issues.ACTIONS_BOT_ID})
+        if args == ["api", f"repos/{REPO}"]:
+            return json.dumps({"id": 42})
+        if args[:3] == ["api", "--paginate", "--slurp"]:
+            return json.dumps([self.open_issues if "/issues?" in args[-1] else []])
+        if args[0] == "api" and "/issues/" in args[-1]:
+            return json.dumps(
+                next(i for i in self.open_issues if i["number"] == int(args[-1].rsplit("/", 1)[1]))
+            )
+        return ""
 
     def issue_calls(self) -> list[list[str]]:
         """The calls that change an issue: everything but listing them."""
@@ -91,7 +109,12 @@ def existing_issue(number: int, d: Decision, today: date) -> Json:
     return {
         "number": number,
         "title": issues.title(d),
-        "body": issues.body(d, REPO, history),
+        "body": issues.managed_body(
+            d,
+            REPO,
+            history,
+            {"repository": 42, "writer": issues.ACTIONS_BOT_ID, "observed": "2026-06-01T00:00:00Z"},
+        ),
         "labels": [{"name": issues.LABEL}, {"name": issues.KIND_LABELS[d.kind][0]}],
     }
 
@@ -237,7 +260,7 @@ def _resolution(change: Json) -> str:
         x = find(after, i)
         lines.append(summary(x) if x else f"{i}  not a decision")
     gh = FakeGh([existing_issue(7, before, date(2026, 6, 1))])
-    issues.sync(after, REPO, REPO, ALL, gh, today=date(2026, 6, 3))
+    issues.sync(after, REPO, REPO, ALL, gh, today=date(2026, 6, 3), snapshot=d)
     return "\n".join([*lines, *what_sync_did(gh, 7)])
 
 
@@ -318,7 +341,7 @@ def ex5_sync() -> str:
     d, decisions, before = _unavailable()
     loaded = {s for s in ALL if analyse.available(d, s)}
     gh = FakeGh([existing_issue(9, before, date(2026, 6, 1))])
-    issues.sync(decisions, REPO, REPO, loaded, gh, today=date(2026, 6, 1))
+    issues.sync(decisions, REPO, REPO, loaded, gh, today=date(2026, 6, 1), snapshot=d)
     still = "a decision" if find(decisions, "code-scanning-20") else "not a decision"
     return "\n".join([f"code-scanning-20  {still} in this run", *what_sync_did(gh, 9)])
 

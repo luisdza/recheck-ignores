@@ -1,10 +1,13 @@
 """Pulling from GitHub, with gh faked."""
 
 import json
+import time
 
 import pytest
 
 import github_pull
+import sbom
+from sample import graph
 
 
 def node(number, state, actor=None):
@@ -89,10 +92,10 @@ def test_truncated_closed_pr_history_is_recovered(monkeypatch):
         "body": "Breaks the build.",
     }
     monkeypatch.setattr(
-        github_pull, "api_list", lambda endpoint: [comment] if "/comments?" in endpoint else []
+        github_pull, "api_list", lambda endpoint: [comment] * 21 if "/comments?" in endpoint else []
     )
     github_pull.complete_comments("owner/site", [p])
-    assert p["commentCount"] == 1
+    assert p["commentCount"] == 21
     assert p["comments"][0]["body"] == "Breaks the build."
     assert p["comments"][0]["author"] == "carol"
 
@@ -153,7 +156,7 @@ def test_the_issue_destination_is_checked_with_the_issues_token_too(monkeypatch)
 
     monkeypatch.setattr(github_pull, "gh", fake_gh)
     monkeypatch.setenv("ISSUES_TOKEN", ISSUES_TOKEN)
-    assert github_pull.check_issue_destination("owner/source", "owner/tracker") is None
+    assert github_pull.check_issue_destination("owner/source", "owner/tracker") is not None
 
 
 @pytest.mark.parametrize(
@@ -170,3 +173,53 @@ def test_the_issue_destination_is_checked_with_the_issues_token_too(monkeypatch)
 def test_the_shared_assumptions_file_is_optional(monkeypatch, result, expected):
     monkeypatch.setattr(github_pull, "gh", lambda *_, **__: result)
     assert github_pull.shared_assumptions("owner/site") == expected
+
+
+def test_p0_unsafe_redirect_and_token_isolation(monkeypatch):
+    generated = "https://api.github.com/repos/owner/site/dependency-graph/sbom/fetch-report/a1"
+    download = "https://dgpproduction.blob.core.windows.net/report?signature=synthetic"
+    responses = iter(
+        [
+            (201, None, json.dumps({"sbom_url": generated}).encode()),
+            (202, None, b""),
+            (302, download, b""),
+            (200, None, json.dumps(graph([{"name": "npm:foo", "versionInfo": "1"}])).encode()),
+        ]
+    )
+    calls = []
+
+    def request(url, token, timeout):
+        calls.append((url, token, timeout))
+        return next(responses)
+
+    monkeypatch.setattr(sbom, "request", request)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    result = sbom._collect("owner/site", "fixture-token")  # noqa: SLF001
+    assert sbom.graph_valid(result, "owner/site")
+    assert [c[1] for c in calls] == ["fixture-token", "fixture-token", "fixture-token", None]
+    for unsafe in (
+        "http://dgpproduction.blob.core.windows.net/report",
+        "https://evil.invalid/report",
+        "https://dgpproduction.blob.core.windows.net.evil.invalid/report",
+        "https://api.github.com/report",
+    ):
+        responses = iter(
+            [(201, None, json.dumps({"sbom_url": generated}).encode()), (302, unsafe, b"")]
+        )
+        calls.clear()
+        assert "unavailable" in sbom._collect("owner/site", "fixture-token")  # noqa: SLF001
+        assert len(calls) == 2
+
+
+@pytest.mark.parametrize("status", [403, 404, 429, 500, 503])
+def test_p0_sbom_generation_failure_is_unavailable(monkeypatch, status):
+    monkeypatch.setattr(sbom, "request", lambda *_: (status, None, b"untrusted response"))
+    assert sbom._collect("owner/site", "fixture-token") == {  # noqa: SLF001
+        "unavailable": f"SBOM generation returned HTTP {status}"
+    }
+
+
+def test_p0_partial_rest_payload_is_unavailable(monkeypatch):
+    for malformed in ("[]", "[{}, []]", "[[1]]", "not-json"):
+        monkeypatch.setattr(github_pull, "gh", lambda *_, value=malformed: (0, value))
+        assert "unavailable" in github_pull.api_list("repos/owner/site/issues")

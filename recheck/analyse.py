@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 import assumptions
+import sbom as sbom_report
 from assumptions import Check
 
 Json = dict[str, Any]  # one object from a GitHub API response
@@ -254,7 +255,7 @@ class Decision:
 
 def ts(text: str | None) -> datetime | None:
     """Parse a GitHub timestamp, or None when there is none."""
-    return datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
+    return sbom_report.timestamp(text)
 
 
 def when(text: str | None) -> datetime:
@@ -287,11 +288,14 @@ def version(v: str | None) -> VersionKey | None:
 
 def epss(alert: Json) -> float | None:
     """Return the advisory's EPSS probability (0-1), or None if GitHub has none."""
-    e = alert["security_advisory"].get("epss")
+    e = (alert.get("security_advisory") or {}).get("epss")
     e = e[0] if isinstance(e, list) and e else e
     try:
-        val = float(e["percentage"]) if isinstance(e, dict) else None
-        return val if val is not None and math.isfinite(val) else None
+        raw = e["percentage"] if isinstance(e, dict) else None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            return None
+        val = float(raw)
+        return val if math.isfinite(val) and 0 <= val <= 1 else None
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -406,7 +410,47 @@ def available(data: Json, source: str) -> bool:
     value = data.get(source)
     if source == assumptions.SHARED:
         return isinstance(value, dict) and "unavailable" not in value
-    return isinstance(value, list) or (source == "sbom" and "packages" in (value or {}))
+    if source == "sbom":
+        return sbom_report.graph_valid(value, str(data.get("repo", "")))
+    if not isinstance(value, list):
+        return False
+    return all(_valid_record(item, source) for item in value) and len(
+        {item["number"] for item in value}
+    ) == len(value)
+
+
+def _valid_record(item: object, source: str) -> bool:
+    if not isinstance(item, dict) or not isinstance(item.get("number"), int):
+        return False
+    state = item.get("state")
+    if source == "dependabot_prs":
+        return (
+            state in {"OPEN", "CLOSED", "MERGED"}
+            and ts(item.get("createdAt")) is not None
+            and isinstance(item.get("title"), str)
+            and isinstance(item.get("url"), str)
+            and (state == "OPEN" or ts(item.get("closedAt")) is not None)
+        )
+    if (
+        not isinstance(state, str)
+        or not isinstance(item.get("html_url"), str)
+        or ts(item.get("created_at")) is None
+    ):
+        return False
+    if state == "dismissed" and ts(item.get("dismissed_at")) is None:
+        return False
+    if source == "dependabot_alerts":
+        dependency = item.get("dependency")
+        package = dependency.get("package") if isinstance(dependency, dict) else None
+        return (
+            isinstance(package, dict)
+            and isinstance(package.get("ecosystem"), str)
+            and isinstance(package.get("name"), str)
+            and isinstance(item.get("security_vulnerability"), dict)
+            and isinstance(item.get("security_advisory"), dict)
+            and isinstance(item["security_advisory"].get("ghsa_id"), str)
+        )
+    return True
 
 
 def _is_bot_comment(comment: Json) -> bool:
@@ -1099,7 +1143,7 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                     f"open {rules.age(d.decided_at)} days; GitHub says it is {validity}",
                 )
             )
-        elif not is_revoked or validity == "active":
+        elif a["state"] == "resolved" and (not is_revoked or validity != "inactive"):
             comment = a.get("resolution_comment")
             d = Decision(
                 f"secret-scanning-{a['number']}",
@@ -1118,6 +1162,13 @@ def secret_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
                     else "closed without revoking, and GitHub says it still works"
                 )
                 d.triggers.append(("secret_active", msg))
+            elif is_revoked:
+                d.triggers.append(
+                    (
+                        "assumption_unverifiable",
+                        "marked revoked; GitHub cannot verify inactive validity",
+                    )
+                )
             if not is_revoked:
                 rules.no_reason(d, comment, "closed")
                 rules.review_due(d)
@@ -1146,7 +1197,15 @@ def analyse(
 
     alerts, prs = source("dependabot_alerts"), source("dependabot_prs")
     rules = Rules(policy or Policy(), now or when(data["pulled_at"]), alerts)
-    installed = installed_versions(data["sbom"]) if available(data, "sbom") else {}
+    graph = data.get("sbom")
+    created = (
+        ts((graph.get("creationInfo") or {}).get("created")) if isinstance(graph, dict) else None
+    )
+    check_time = when(data["pulled_at"])
+    fresh_graph = created is not None and timedelta(0) <= check_time - created <= timedelta(
+        days=rules.policy.evidence_days
+    )
+    installed = installed_versions(data["sbom"]) if available(data, "sbom") and fresh_graph else {}
     decisions = (
         dismissed_dependabot_alerts(rules, alerts)
         + auto_dismissed_dependabot_alerts(rules, alerts)
@@ -1159,6 +1218,15 @@ def analyse(
     resting_on: defaultdict[str, list[str]] = defaultdict(list)
     for d in decisions:
         d.checks = assumptions.check(d.reason, d, evidence)
+        if d.source == "dependabot_prs" and d.prs and _evidence_truncated(d.prs[0]):
+            d.checks.append(
+                Check(
+                    "incomplete-declaration",
+                    assumptions.UNKNOWN,
+                    "decision rationale may be truncated",
+                    "assumption_unverifiable",
+                )
+            )
         d.triggers += [(c.trigger, f"{c.name}: {c.evidence}") for c in d.checks if c.trigger]
         for c in d.checks:
             if c.name not in assumptions.BUILTINS:
@@ -1192,7 +1260,22 @@ def read_evidence(
     sbom = data.get("sbom")
     if isinstance(sbom, dict):  # the SBOM says when GitHub generated it
         created = ts(str((sbom.get("creationInfo") or {}).get("created") or "") or None)
-        read_at["sbom"] = created or pulled_at
+        if created is None:
+            read_at.pop("sbom", None)
+        else:
+            read_at["sbom"] = created
+
+    def dated_epss(alert: Json) -> float | None:
+        score = epss(alert)
+        raw = (alert.get("security_advisory") or {}).get("epss")
+        raw = raw[0] if isinstance(raw, list) and raw else raw
+        observed = ts(raw.get("updated_at")) if isinstance(raw, dict) else None
+        if observed is None or not timedelta(0) <= checked_at - observed <= timedelta(
+            days=rules.policy.evidence_days
+        ):
+            return None
+        return score
+
     return assumptions.Evidence(
         now=checked_at,
         max_age_days=rules.policy.evidence_days,
@@ -1201,7 +1284,7 @@ def read_evidence(
         unavailable=unavailable,
         installed=lambda eco, name: _lookup_installed(installed, eco, name),
         alerts_for=lambda eco, name: rules.advisories.get(_pkg_key(eco or None, name), []),
-        epss=epss,
+        epss=dated_epss,
         shared=shared,
         shared_errors=shared_errors,
     )

@@ -26,7 +26,7 @@ control itself. Without a limit, a control recorded once would be trusted for ev
 ## Decision
 
 - The file is JSON: a map from each name to its `description`, an optional `owner`, and `expires`.
-- `expires` is required. Until that date the assumption is supported as recorded. After it, every
+- `expires` is required. Until that date the assumption is an unverified attestation with status `unknown`. After it, every
   decision that names it gets `review_due`.
 
 ## Alternatives considered

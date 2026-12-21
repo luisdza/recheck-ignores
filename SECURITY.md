@@ -11,6 +11,8 @@ Use [GitHub private vulnerability reporting](https://github.com/luisdza/recheck-
 to report security problems in recheck-ignores. Include the affected version, steps to reproduce,
 expected and observed behaviour, and the impact. Use fictional or redacted data in reproductions.
 
+Saved security evidence is local-only and cannot drive live issue writes. GitHub Actions requires verified same-repository publication. Managed reviews verify creator and repository identity before mutation. The composite may use the same token for both read and write operations.
+
 Please keep credentials, private repository findings, and saved security exports out of public
 issues. General bugs and improvements can be reported in the public issue tracker.
 

@@ -1,7 +1,8 @@
 """Pull one repository's security data from GitHub with the GitHub CLI.
 
-Runs with whatever token gh has (GH_TOKEN in Actions, `gh auth login` locally); no token
-is read or stored here. A source GitHub refuses (not enabled, or the token may not read
+Runs with whatever token gh has (GH_TOKEN in Actions, `gh auth login` locally).
+SBOM collection uses a bounded, authenticated HTTPS request and credential-free download.
+A source GitHub refuses (not enabled, or the token may not read
 it) comes back as {"unavailable": message}, and the analysis skips it.
 """
 
@@ -9,10 +10,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+import sbom
 
 Json = dict[str, Any]  # one object from a GitHub API response
 Unavailable = dict[str, str]  # {"unavailable": why GitHub refused}
@@ -147,7 +151,20 @@ def api_list(path: str) -> list[Json] | Unavailable:
     code, out = gh("api", "--paginate", "--slurp", path)
     if code != 0:
         return {"unavailable": error_message(out)}
-    return [item for page in json.loads(out) for item in page]
+    try:
+        pages = json.loads(out)
+        if (
+            not isinstance(pages, list)
+            or not pages
+            or any(
+                not isinstance(page, list) or any(not isinstance(item, dict) for item in page)
+                for page in pages
+            )
+        ):
+            return {"unavailable": "malformed list response"}
+        return [item for page in pages for item in page]
+    except (ValueError, TypeError):
+        return {"unavailable": "malformed list response"}
 
 
 def prs_from_pages(pages: list[Json]) -> list[Json]:
@@ -257,7 +274,12 @@ def _fetch_search_window(query_str: str) -> list[Json]:
     except (ValueError, KeyError, TypeError) as exc:
         raise SearchUnavailableError(str(exc)) from exc
     has_next = bool((last_search.get("pageInfo") or {}).get("hasNextPage"))
-    if issue_count >= SEARCH_LIMIT or len(prs) >= SEARCH_LIMIT or has_next:
+    if (
+        issue_count >= SEARCH_LIMIT
+        or len(prs) != issue_count
+        or len({p["number"] for p in prs}) != len(prs)
+        or has_next
+    ):
         raise SearchUnavailableError(
             f"search limit reached (issueCount={issue_count}, fetched={len(prs)}, "
             f"hasNextPage={has_next})"
@@ -299,6 +321,8 @@ def _partitioned_prs(base_q: str, oldest: str | None, total: int) -> list[Json]:
         # Push right half first so left half is processed chronologically.
         stack.append((mid + timedelta(seconds=1), hi))
         stack.append((lo, mid))
+    if len(dedup) != total:
+        raise SearchUnavailableError("search count changed or results were incomplete")
     return sorted(dedup.values(), key=lambda p: p["number"])
 
 
@@ -338,10 +362,10 @@ def complete_comments(repo: str, prs: list[Json]) -> None:
         n = p["number"]
         comments = api_list(f"repos/{repo}/issues/{n}/comments?per_page=100")
         reviews = api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
-        if isinstance(comments, list):
+        if isinstance(comments, list) and len(comments) >= p.get("commentCount", 0):
             p["comments"] = [_rest_comment(c, "created_at") for c in comments]
             p["commentCount"] = len(comments)
-        if isinstance(reviews, list):
+        if isinstance(reviews, list) and len(reviews) >= p.get("reviewCount", 0):
             p["reviews"] = [_rest_comment(r, "submitted_at") for r in reviews]
             p["reviewCount"] = len(reviews)
 
@@ -371,8 +395,11 @@ def dependabot_prs(repo: str) -> list[Json] | Unavailable:
 
 def visibility(meta: Json) -> str:
     """Public or private, from a repository object; internal counts as private."""
-    private = meta.get("private") or meta.get("visibility") in {"private", "internal"}
-    return "private" if private else "public"
+    if meta.get("private") is True or meta.get("visibility") in {"private", "internal"}:
+        return "private"
+    if meta.get("private") is False or meta.get("visibility") == "public":
+        return "public"
+    return "unavailable"
 
 
 def repository_visibility(repo: str, token: str | None = None) -> str:
@@ -414,7 +441,9 @@ def visibility_to_either_token(repo: str) -> str:
 
 
 def check_issue_destination(source_repo: str, issues_repo: str) -> str | None:
-    """Refuse to copy private-repository findings into a public issue repository."""
+    """Require the source repository itself as the publication audience."""
+    if source_repo.casefold() != issues_repo.casefold():
+        return "Refusing cross-repository issue publication: audience equivalence is unverified"
     source = repository_visibility(source_repo)
     destination = visibility_to_either_token(issues_repo)  # the issues token writes there
     if source == "private" and destination == "public":
@@ -448,18 +477,24 @@ def shared_assumptions(repo: str) -> Json:
 
 def pull(repo: str) -> Json:
     """Pull every source for one repository; a refused source records why."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise SystemExit("Source repository must be OWNER/REPO")
     code, out = gh("api", f"repos/{repo}")
     if code != 0:
-        raise SystemExit(f"Cannot read {repo}: {error_message(out)}")
+        raise SystemExit("Cannot read source repository")
     meta = json.loads(out)
+    if not isinstance(meta.get("id"), int) or not re.fullmatch(
+        r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", str(meta.get("full_name", ""))
+    ):
+        raise SystemExit("Cannot verify source repository identity")
     secrets = api_list(f"repos/{repo}/secret-scanning/alerts?per_page=100")
     if isinstance(secrets, list):  # keep the alert, never the secret itself
         for s in secrets:
             s.pop("secret", None)
-    code, out = gh("api", f"repos/{repo}/dependency-graph/sbom")
-    return {
+    result = {
         "repo": meta["full_name"],
-        "pulled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "repo_id": meta.get("id"),
+        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "settings": {
             k: meta.get(k) for k in ("private", "default_branch", "security_and_analysis")
         },
@@ -467,8 +502,8 @@ def pull(repo: str) -> Json:
         "dependabot_prs": dependabot_prs(repo),
         "code_scanning_alerts": api_list(f"repos/{repo}/code-scanning/alerts?per_page=100"),
         "secret_scanning_alerts": secrets,
-        "sbom": json.loads(out).get("sbom", {})
-        if code == 0
-        else {"unavailable": error_message(out)},
+        "sbom": sbom.collect(meta["full_name"]),
         "shared_assumptions": shared_assumptions(repo),
     }
+    result["pulled_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return result
