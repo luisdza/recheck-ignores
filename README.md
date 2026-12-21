@@ -149,6 +149,9 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 - when review details change, the issue is updated and a comment records the current details;
   ages and EPSS scores are kept current by editing the issue, which notifies no one, so a daily
   run does not comment just because a day passed
+- each issue keeps a short history: a dated line for each change of news, giving the state, the
+  triggers and what changed, such as `(was unknown; new assumption_contradicted)`; the newest 20
+  lines are kept
 - a second issue for the same decision, from overlapping runs, is closed as a duplicate
 - once nothing is flagged (the alert was fixed, or someone made a fresh decision), the issue is closed
   with a comment

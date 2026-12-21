@@ -1,7 +1,7 @@
 """Issue syncing, with gh faked."""
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -278,3 +278,76 @@ def test_upgrading_adds_the_state_to_existing_issues_without_commenting():
     done = issues.sync(ds, "owner/site", "owner/site", ALL, gh)
     assert len(done["updated"]) == len(ds)
     assert done["commented"] == []
+
+
+DAY = date(2026, 6, 1)
+
+
+def body_of(gh, verb):
+    args = gh.did(verb)[-1]
+    return args[args.index("--body") + 1]
+
+
+def test_a_new_issue_starts_its_history():
+    d = {x.id: x for x in decisions()}["dependabot-alert-2"]
+    gh = FakeGh()
+    issues.sync([d], "owner/site", "owner/site", ALL, gh, today=DAY)
+    assert body_of(gh, "create").endswith(
+        "### History\n\n- 2026-06-01: `unknown`, triggered by `new_advisory`, `no_reason`, "
+        "`review_due` (opened)"
+    )
+
+
+def test_news_adds_a_history_line_saying_what_changed():
+    d = {x.id: x for x in decisions()}["dependabot-alert-2"]
+    opened = FakeGh()
+    issues.sync([d], "owner/site", "owner/site", ALL, opened, today=DAY)
+    issue = {"number": 1, "title": issues.title(d), "body": body_of(opened, "create")}
+    d.triggers = [t for t in d.triggers if t[0] != "new_advisory"]
+    gh = FakeGh([issue])
+    issues.sync([d], "owner/site", "owner/site", ALL, gh, today=date(2026, 6, 9))
+    history = issues.parse_history(body_of(gh, "edit"))
+    assert history == [
+        "- 2026-06-01: `unknown`, triggered by `new_advisory`, `no_reason`, `review_due` (opened)",
+        "- 2026-06-09: `unknown`, triggered by `no_reason`, `review_due` (cleared `new_advisory`)",
+    ]
+    assert body_of(gh, "comment").endswith(history[-1])
+
+
+def test_a_day_passing_adds_nothing_to_the_history():
+    d = {x.id: x for x in decisions()}["dependabot-alert-2"]
+    opened = FakeGh()
+    issues.sync([d], "owner/site", "owner/site", ALL, opened, today=DAY)
+    issue = {"number": 1, "title": issues.title(d), "body": body_of(opened, "create")}
+    later = {x.id: x for x in analyse.analyse(data(), now=analyse.when("2026-06-02T00:00:00Z"))}
+    gh = FakeGh([issue])
+    issues.sync([later["dependabot-alert-2"]], "owner/site", "owner/site", ALL, gh, today=DAY)
+    assert len(issues.parse_history(body_of(gh, "edit"))) == 1
+
+
+def test_history_starts_on_the_first_news_for_an_older_issue():
+    d = {x.id: x for x in decisions()}["dependabot-alert-2"]
+    old = issue_for(d, 1)
+    d.triggers.pop()
+    gh = FakeGh([old])
+    issues.sync([d], "owner/site", "owner/site", ALL, gh, today=DAY)
+    assert issues.parse_history(body_of(gh, "edit"))[0].endswith("(history starts)")
+
+
+def test_only_lines_recheck_wrote_are_kept_and_only_the_newest():
+    line = "- 2026-01-{:02}: `unknown`, triggered by `no_reason` (details changed)"
+    tampered = "\n".join(
+        [
+            "### History",
+            "",
+            *[line.format(n) for n in range(1, 26)],
+            line.format(27) + " <img src=x onerror=alert(1)>",
+            "- not a history line",
+        ]
+    )
+    kept = issues.parse_history(tampered)
+    assert len(kept) == 25
+    d = {x.id: x for x in decisions()}["dependabot-alert-2"]
+    text = issues.body(d, "owner/site", kept)
+    assert text.count("(details changed)") == issues.HISTORY_KEPT
+    assert "onerror" not in text
