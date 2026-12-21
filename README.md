@@ -6,7 +6,7 @@ A GitHub Action pulls a repository's security data from GitHub, finds every deci
 something, and opens one issue for each decision whose reason may no longer hold. A person
 decides what to do. Nothing on GitHub is changed except those issues.
 
-A composite action: Python 3.9+, standard library only, and the [GitHub CLI](https://cli.github.com/).
+A composite action: Python 3.10+, standard library only, and the [GitHub CLI](https://cli.github.com/).
 
 ## What it reads
 
