@@ -124,8 +124,7 @@ def valid_issue_marker(issue: Issue, repo: str) -> str | None:
     if not m or m.group(1) != repo:
         return None
     ex_id = m.group(2)
-    title = issue.get("title") or ""
-    if not title.startswith(f"[{ex_id}] "):
+    if not (issue.get("title") or "").startswith(f"[{ex_id}] "):
         return None
     return ex_id
 

@@ -54,3 +54,26 @@ disallow_untyped_calls = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
+
+# Pylint is not run by CI; this keeps an editor's Pylint in line with ruff and mypy above,
+# leaving it the checks they lack (shadowed names, unused or undefined variables and so on).
+[tool.pylint.main]
+source-roots = ["recheck", "tests"]  # the scripts import each other by bare module name
+
+[tool.pylint.format]
+max-line-length = 100
+
+[tool.pylint."messages control"]
+disable = [
+    "missing-module-docstring",   # ruff's D rules require docstrings, except in tests
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "wrong-import-position",      # recheck.py sets sys.path first; ruff's E402 checks the rest
+    "wrong-import-order",         # ruff's I rules sort imports; Pylint calls local scripts third-party
+    "too-many-arguments",         # ruff's PLR0913 and PLR0917, relaxed for test sample builders
+    "too-many-positional-arguments",
+    "too-many-locals",            # size is judged by ruff's C901, PLR0912 and PLR0915 instead
+    "too-many-instance-attributes",
+    "too-many-lines",
+    "use-implicit-booleaness-not-comparison",  # tests compare with [] to show the expected value
+]

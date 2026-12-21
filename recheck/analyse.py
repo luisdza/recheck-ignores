@@ -193,14 +193,14 @@ class Policy:
     def __post_init__(self) -> None:
         """Reject settings that would silently flag everything, or nothing."""
         review_days: object = self.review_days
-        epss: object = self.epss
+        threshold: object = self.epss  # not `epss`, which would hide the epss() function
         if isinstance(review_days, bool) or not isinstance(review_days, int):
             raise TypeError("review-days must be a positive integer")
         if review_days < 1:
             raise ValueError("review-days must be a positive integer")
-        if isinstance(epss, bool) or not isinstance(epss, (int, float)):
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
             raise TypeError("epss must be a number between 0 and 1")
-        if not math.isfinite(epss) or not 0 <= epss <= 1:
+        if not math.isfinite(threshold) or not 0 <= threshold <= 1:
             raise ValueError("epss must be a number between 0 and 1")
 
 

@@ -3,16 +3,11 @@
 import json
 
 import analyse
+import github_pull
 import issues
 from sample import data, pr
 
-ALL = {
-    "dependabot_alerts",
-    "dependabot_prs",
-    "code_scanning_alerts",
-    "secret_scanning_alerts",
-    "sbom",
-}
+ALL = set(github_pull.SOURCES)
 
 
 class FakeGh:
