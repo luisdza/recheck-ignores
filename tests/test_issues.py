@@ -30,7 +30,13 @@ def decisions():
 
 
 def issue_for(d, number, repo="owner/site", title=None):
-    return {"number": number, "title": title or issues.title(d), "body": issues.body(d, repo)}
+    labels = [{"name": issues.LABEL}, {"name": issues.KIND_LABELS[d.kind][0]}]
+    return {
+        "number": number,
+        "title": title or issues.title(d),
+        "body": issues.body(d, repo),
+        "labels": labels,
+    }
 
 
 def test_opens_one_issue_per_flagged_decision():
@@ -351,3 +357,37 @@ def test_only_lines_recheck_wrote_are_kept_and_only_the_newest():
     text = issues.body(d, "owner/site", kept)
     assert text.count("(details changed)") == issues.HISTORY_KEPT
     assert "onerror" not in text
+
+
+def test_issues_are_labelled_by_kind():
+    ds = {d.id: d for d in decisions()}
+    gh = FakeGh()
+    issues.sync(
+        [ds["dependabot-alert-2"], ds["dependabot-package-npm-tar"]],
+        "owner/site",
+        "owner/site",
+        ALL,
+        gh,
+    )
+    created = {c[c.index("--title") + 1].split("]")[0]: c for c in gh.did("create")}
+    assert "recheck: risk accepted" in created["[dependabot-alert-2"]
+    assert "recheck: untriaged" in created["[dependabot-package-npm-tar"]
+    assert "- Kind: not yet triaged" in body_of(gh, "create")
+    made = [c[2] for c in gh.calls if c[:2] == ["label", "create"]]
+    assert made == ["security-recheck", "recheck: risk accepted", "recheck: untriaged"]
+
+
+def test_an_issue_gets_its_kind_label_once_and_loses_a_stale_one():
+    d = {x.id: x for x in decisions()}["dependabot-alert-2"]
+    issue = issue_for(d, 1)
+    issue["labels"] = [{"name": issues.LABEL}, {"name": "recheck: untriaged"}]
+    gh = FakeGh([issue])
+    issues.sync([d], "owner/site", "owner/site", ALL, gh)
+    edit = gh.did("edit")[0]
+    assert edit[-4:] == [
+        "--add-label",
+        "recheck: risk accepted",
+        "--remove-label",
+        "recheck: untriaged",
+    ]
+    assert gh.did("comment") == []  # a label is not news

@@ -25,6 +25,15 @@ if TYPE_CHECKING:
     from analyse import Decision
 
 LABEL = "security-recheck"
+KIND_LABELS = {  # kind -> (label, colour, description); namespaced so no existing label is reused
+    "risk_accepted": (
+        "recheck: risk accepted",
+        "D93F0B",
+        "Someone decided not to fix this; its reason is being rechecked",
+    ),
+    "untriaged": ("recheck: untriaged", "FBCA04", "Left open: nobody has decided about it yet"),
+}
+KINDS = {"risk_accepted": "risk accepted", "untriaged": "not yet triaged"}
 MARKER = re.compile(r"<!-- recheck: (\S+) (\S+) -->")
 HISTORY = re.compile(
     r"^- (\d{4}-\d{2}-\d{2}): `([a-z_]+)`(?:, triggered by ((?:`[a-z_]+`(?:, )?)+))?"
@@ -99,6 +108,7 @@ def body(d: Decision, repo: str, history: list[str] | None = None) -> str:
             "",
             f"- Recorded by: {who}",
             f"- Recorded reason or status: {reason}",
+            f"- Kind: {KINDS[d.kind]}",
             f"- State: `{d.state}`",
             "",
             *assumption_lines(d),
@@ -116,6 +126,17 @@ def body(d: Decision, repo: str, history: list[str] | None = None) -> str:
             *(["", "### History", "", *history[-HISTORY_KEPT:]] if history else []),
         ]
     )
+
+
+def kind_label_changes(issue: Issue, d: Decision) -> list[str]:
+    """The `gh issue edit` flags that give an issue its decision's kind label, and only that."""
+    has = {str(label.get("name")) for label in issue.get("labels") or [] if isinstance(label, dict)}
+    want = KIND_LABELS[d.kind][0]
+    flags = [] if want in has else ["--add-label", want]
+    for label, _, _ in KIND_LABELS.values():
+        if label != want and label in has:
+            flags += ["--remove-label", label]
+    return flags
 
 
 def parse_history(issue_body: str) -> list[str]:
@@ -228,7 +249,7 @@ def paginated_open_issues(gh: Gh, issues_repo: str) -> list[Issue]:
                 "--label",
                 LABEL,
                 "--json",
-                "number,title,body",
+                "number,title,body,labels",
                 "--limit",
                 str(ISSUE_LIST_LIMIT),
             ]
@@ -258,7 +279,12 @@ def paginated_open_issues(gh: Gh, issues_repo: str) -> list[Issue]:
         if "pull_request" not in i:
             merged.setdefault(
                 str(i["number"]),
-                {"number": i["number"], "title": i.get("title") or "", "body": i.get("body") or ""},
+                {
+                    "number": i["number"],
+                    "title": i.get("title") or "",
+                    "body": i.get("body") or "",
+                    "labels": i.get("labels") or [],
+                },
             )
     return list(merged.values())
 
@@ -275,20 +301,25 @@ def sync(  # noqa: PLR0913 - gh and today are seams for tests
     """Open, update and close issues so there is one open per flagged decision."""
     today = today or datetime.now(timezone.utc).date()
     flagged = {d.id: d for d in decisions if d.triggers}
-    gh(
-        [
-            "label",
-            "create",
-            LABEL,
-            "-R",
-            issues_repo,
-            "--force",
-            "--color",
-            "B60205",
-            "--description",
-            "A security decision whose reason may no longer hold",
-        ]
-    )
+    labels = [
+        (LABEL, "B60205", "A security decision whose reason may no longer hold"),
+        *KIND_LABELS.values(),
+    ]
+    for name, colour, about in labels:
+        gh(
+            [
+                "label",
+                "create",
+                name,
+                "-R",
+                issues_repo,
+                "--force",
+                "--color",
+                colour,
+                "--description",
+                about,
+            ]
+        )
     done: dict[str, list[str]] = {
         "opened": [],
         "updated": [],
@@ -312,6 +343,8 @@ def sync(  # noqa: PLR0913 - gh and today are seams for tests
                     body(d, repo, [history_line(d, today, None)]),
                     "--label",
                     LABEL,
+                    "--label",
+                    KIND_LABELS[d.kind][0],
                 ]
             )
             done["opened"].append(ex_id)
@@ -324,7 +357,8 @@ def sync(  # noqa: PLR0913 - gh and today are seams for tests
         if news:
             history.append(history_line(d, today, history[-1] if history else ""))
         text = body(d, repo, history)
-        if current["title"] != title(d) or current.get("body") != text:
+        relabel = kind_label_changes(current, d)
+        if current["title"] != title(d) or current.get("body") != text or relabel:
             n = str(current["number"])
             if news:
                 comment = "The review details changed.\n\n" + text
@@ -341,6 +375,7 @@ def sync(  # noqa: PLR0913 - gh and today are seams for tests
                     title(d),
                     "--body",
                     text,
+                    *relabel,
                 ]
             )
             done["updated"].append(ex_id)

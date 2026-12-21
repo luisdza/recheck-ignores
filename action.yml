@@ -32,6 +32,9 @@ inputs:
   epss:
     description: EPSS probability (0-1) that counts as likely exploitation.
     default: "0.1"
+  untriaged:
+    description: "\"true\" to also report alerts nobody has decided about; anything else leaves them out."
+    default: "true"
   evidence-days:
     description: Evidence older than this many days cannot support a decision's assumptions.
     default: "7"
@@ -48,6 +51,7 @@ runs:
               --evidence-days "$RECHECK_EVIDENCE_DAYS"
               --issues-repo "$RECHECK_ISSUES_REPO")
         if [ "$RECHECK_OPEN_ISSUES" = "true" ]; then args+=(--open-issues); fi
+        if [ "$RECHECK_UNTRIAGED" != "true" ]; then args+=(--skip-untriaged); fi
         "$python" "$GITHUB_ACTION_PATH/recheck/recheck.py" "${args[@]}"
       env:
         RECHECK_REPO: ${{ inputs.repo }}
@@ -56,5 +60,6 @@ runs:
         RECHECK_REVIEW_DAYS: ${{ inputs.review-days }}
         RECHECK_EPSS: ${{ inputs.epss }}
         RECHECK_EVIDENCE_DAYS: ${{ inputs.evidence-days }}
+        RECHECK_UNTRIAGED: ${{ inputs.untriaged }}
         GH_TOKEN: ${{ inputs.read-token }}
         ISSUES_TOKEN: ${{ inputs.issues-token }}

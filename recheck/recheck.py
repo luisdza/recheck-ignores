@@ -178,11 +178,20 @@ def report(data: Json, decisions: list[Decision]) -> str:
             )
         lines.append(f"| {label} | {state} |")
     lines += ["", f"### Needs another look ({len(flagged)} of {len(decisions)} decisions)", ""]
-    lines += [
-        f"- **[{d.id}]({d.url})** {d.subject}: "
-        + "; ".join(f"`{t}` {why}" for t, why in d.triggers)
-        for d in flagged
-    ] or ["No decisions met the review criteria in the available sources."]
+    if not flagged:
+        lines.append("No decisions met the review criteria in the available sources.")
+    for kind, heading in (
+        ("risk_accepted", "Risk accepted: is the reason still true?"),
+        ("untriaged", "Not yet triaged: nobody has decided"),
+    ):
+        if group := [d for d in flagged if d.kind == kind]:
+            lines += [f"#### {heading} ({len(group)})", ""]
+            lines += [
+                f"- **[{d.id}]({d.url})** {d.subject}: "
+                + "; ".join(f"`{t}` {why}" for t, why in d.triggers)
+                for d in group
+            ]
+            lines.append("")
     lines += shared_section(data, decisions)
     if decisions:
         lines += [
@@ -226,6 +235,11 @@ def main() -> None:
         help="evidence older than this cannot support an assumption (default: %(default)s)",
     )
     ap.add_argument(
+        "--skip-untriaged",
+        action="store_true",
+        help="leave out alerts nobody has decided about; report and recheck only decisions",
+    )
+    ap.add_argument(
         "--open-issues", action="store_true", help="open, update and close issues with gh"
     )
     ap.add_argument(
@@ -251,6 +265,8 @@ def main() -> None:
         raise SystemExit(refusal)
     policy = Policy(review_days=args.review_days, epss=args.epss, evidence_days=args.evidence_days)
     decisions = analyse(data, policy, checked_at=datetime.now(timezone.utc))
+    if args.skip_untriaged:  # their issues close: they are no longer flagged
+        decisions = [d for d in decisions if d.kind != "untriaged"]
     text = report(data, decisions)
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

@@ -232,6 +232,11 @@ class Decision:
     shared_with: dict[str, list[str]] = field(default_factory=dict)  # assumption -> other decisions
 
     @property
+    def kind(self) -> str:
+        """risk_accepted: a person or a rule decided not to fix it; untriaged: nobody decided."""
+        return "risk_accepted" if self.decided_by else "untriaged"
+
+    @property
     def state(self) -> str:
         """Whether the decision's reason holds: contradicted, unknown, review_due or supported.
 

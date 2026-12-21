@@ -117,6 +117,18 @@ assumption is never supported by evidence that could not be read, or that is old
 `--evidence-days` (default 7) when the run checks it. A saved pull checked again later is judged
 as of that later day.
 
+## Accepted risk, or not yet triaged
+
+Two different things can need a look, and recheck keeps them apart in the report and the issues:
+
+- **Risk accepted:** a person, or an auto-triage rule, decided not to fix it. The question is
+  whether the reason still holds. Issues are labelled `recheck: risk accepted`.
+- **Not yet triaged:** an alert was left open and nobody has decided about it. The question is
+  what to decide. Issues are labelled `recheck: untriaged`.
+
+Other tools already remind people about open alerts. To recheck only decisions, set the
+`untriaged` input to `false`; issues for untriaged alerts then close on the next run.
+
 ## What asks for another look
 
 | Trigger | Fires when |
@@ -174,6 +186,7 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 | `open-issues` | `true` | anything else only writes the report |
 | `review-days` | `90` | recheck every explicit decision after this many days |
 | `epss` | `0.1` | EPSS probability that counts as likely exploitation |
+| `untriaged` | `true` | anything else leaves out alerts nobody has decided about |
 | `evidence-days` | `7` | evidence older than this cannot support a named assumption |
 
 The action rejects review and evidence windows that are not positive whole numbers, and EPSS values outside `0` to `1`.
