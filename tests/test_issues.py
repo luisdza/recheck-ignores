@@ -1,6 +1,7 @@
 """Issue syncing, with gh faked."""
 
 import json
+from datetime import timedelta
 
 import analyse
 import github_pull
@@ -150,6 +151,8 @@ def test_updates_issue_when_body_changes_but_triggers_do_not():
     )
     done = issues.sync(decisions(), "owner/site", "owner/site", ALL, gh)
     assert done["updated"] == ["dependabot-package-npm-tar"]
+    assert done["commented"] == []  # an EPSS score drifting is not news
+    assert gh.did("comment") == []
 
 
 def test_does_not_trust_a_forged_marker_for_a_different_title():
@@ -183,3 +186,59 @@ def test_ignores_issues_about_another_repository():
     assert "dependabot-package-npm-tar" in done["opened"]
     assert done["closed"] == []
     assert all("owner/tracker" in c for c in gh.calls)
+
+
+def test_a_day_passing_refreshes_issues_without_commenting():
+    d = data()
+    today = analyse.when(d["pulled_at"])
+    yesterday = [x for x in analyse.analyse(d, now=today - timedelta(days=1)) if x.triggers]
+    gh = FakeGh([issue_for(x, n) for n, x in enumerate(yesterday, 1)])
+    done = issues.sync(analyse.analyse(d, now=today), "owner/site", "owner/site", ALL, gh)
+    assert done["updated"]  # the ages in them moved on a day
+    assert done["commented"] == []
+    assert gh.did("comment") == []
+
+
+def test_news_still_comments_on_the_issue():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-alert-2"]
+    gh = FakeGh([issue_for(d, 1)])
+    d.reason = "dismissed as tolerable_risk: reviewed again with the vendor"
+    done = issues.sync([d], "owner/site", "owner/site", ALL, gh)
+    assert done["commented"] == ["dependabot-alert-2"]
+    assert len(gh.did("comment")) == 1
+
+
+def test_an_issue_from_before_fingerprints_comments_only_on_a_new_title():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-alert-2"]
+    old = issue_for(d, 1)
+    old["body"] = "\n".join(
+        line for line in old["body"].splitlines() if "recheck-state" not in line
+    )
+    done = issues.sync([d], "owner/site", "owner/site", ALL, FakeGh([old]))
+    assert done["updated"] == ["dependabot-alert-2"]  # gains its fingerprint
+    assert done["commented"] == []
+
+
+def test_duplicate_issues_are_closed_and_the_oldest_kept():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-package-npm-tar"]
+    gh = FakeGh([issue_for(d, 8), issue_for(d, 3)])
+    done = issues.sync(decisions(), "owner/site", "owner/site", ALL, gh)
+    assert done["duplicates"] == ["dependabot-package-npm-tar #8"]
+    assert [c[2] for c in gh.did("close")] == ["8"]
+    assert "Duplicate of #3" in gh.did("close")[0][-1]
+    assert "dependabot-package-npm-tar" not in done["opened"]
+
+
+def test_duplicates_of_a_resolved_decision_are_all_closed():
+    ds = {d.id: d for d in decisions()}
+    d = ds["dependabot-package-npm-tar"]
+    gh = FakeGh([issue_for(d, 3), issue_for(d, 8)])
+    fixed = data()
+    fixed["dependabot_alerts"] = [
+        a for a in fixed["dependabot_alerts"] if a["number"] not in (4, 7)
+    ]
+    issues.sync(analyse.analyse(fixed), "owner/site", "owner/site", ALL, gh)
+    assert sorted(c[2] for c in gh.did("close")) == ["3", "8"]

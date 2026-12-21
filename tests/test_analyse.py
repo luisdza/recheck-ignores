@@ -1,6 +1,7 @@
 """What the analysis flags, on a synthetic pull."""
 
 import json
+import os
 import subprocess
 import sys
 
@@ -286,15 +287,22 @@ def test_report_warns_when_coverage_is_partial_or_absent():
     assert "Every decision's reason still holds" not in text
 
 
-def test_the_command_line_reports_a_saved_pull(tmp_path):
+def run_saved(tmp_path, pull, **env):
+    """Run the command line on a saved pull, outside any real workflow run unless env says."""
     saved = tmp_path / "owner__site.json"
-    saved.write_text(json.dumps(data()), encoding="utf-8")
-    out = subprocess.run(  # noqa: S603 -- this repository's own script, with this interpreter
+    saved.write_text(json.dumps(pull), encoding="utf-8")
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_"))}
+    return subprocess.run(  # noqa: S603 -- this repository's own script, with this interpreter
         [sys.executable, str(SCRIPTS / "recheck.py"), "--load", str(saved)],
         capture_output=True,
         text=True,
-        check=True,
-    ).stdout
+        check=False,
+        env=clean | env,
+    )
+
+
+def test_the_command_line_reports_a_saved_pull(tmp_path):
+    out = run_saved(tmp_path, data()).stdout
     assert "### Needs another look (5 of 9 decisions)" in out
     assert (
         "**[dependabot-pr-10](https://example.invalid/pull/10)** "
@@ -397,3 +405,103 @@ def test_purls_keep_an_unencoded_npm_scope_with_or_without_a_version():
     assert analyse.parse_purl("pkg:npm/@babel/core") == ("npm", "@babel/core")
     assert analyse.parse_purl("pkg:npm/%40babel/core@7.0.0") == ("npm", "@babel/core")
     assert analyse.parse_purl("pkg:maven/org.x/lib@1.0") == ("maven", "org.x:lib")
+
+
+def in_a_workflow_run(tmp_path, workflow_private):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"repository": {"private": workflow_private}}), encoding="utf-8")
+    summary = tmp_path / "summary.md"
+    env = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": "owner/workflows",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    return env, summary
+
+
+def test_a_private_repository_is_never_reported_in_a_public_workflow_run(tmp_path):
+    pull = data()
+    pull["settings"] = {"private": True}
+    env, summary = in_a_workflow_run(tmp_path, workflow_private=False)
+    run = run_saved(tmp_path, pull, **env)
+    assert run.returncode != 0
+    assert "Refusing to report on private repository owner/site" in run.stderr
+    assert "dependabot" not in run.stdout + run.stderr  # no finding leaks into the log
+    assert not summary.exists()
+
+
+def test_a_private_repository_is_reported_in_a_private_workflow_run(tmp_path):
+    pull = data()
+    pull["settings"] = {"private": True}
+    env, summary = in_a_workflow_run(tmp_path, workflow_private=True)
+    run = run_saved(tmp_path, pull, **env)
+    assert run.returncode == 0, run.stderr
+    assert "### Needs another look" in run.stdout
+    assert "### Needs another look" in summary.read_text(encoding="utf-8")
+
+
+def test_a_public_repository_is_reported_anywhere(tmp_path):
+    pull = data()
+    pull["settings"] = {"private": False}
+    env, _ = in_a_workflow_run(tmp_path, workflow_private=False)
+    run = run_saved(tmp_path, pull, **env)
+    assert run.returncode == 0, run.stderr
+    assert "### Needs another look" in run.stdout
+
+
+SHA = (  # three commit SHAs of one action, oldest first
+    "8e5e7e5ab8b370d6c329ec480221332ada57f0ab",
+    "b4ffde65f46336ab88eb53be808477a3936bae11",
+    "692973e3d937129bcbf40652eb9f2f61becf3332",
+)
+
+
+def held_sha_pr():
+    return pr(
+        70,
+        f"Bump actions/checkout from {SHA[0]} to {SHA[1]}",
+        "CLOSED",
+        "2026-01-01T00:00:00Z",
+        "2026-01-02T00:00:00Z",
+        "carol",
+        comments=[{"author": "carol", "createdAt": "2026-01-02T00:00:00Z", "body": "Not yet."}],
+    )
+
+
+def test_a_newer_commit_sha_counts_as_a_newer_version():
+    d = data()
+    later = pr(
+        71, f"Bump actions/checkout from {SHA[0]} to {SHA[2]}", "OPEN", "2026-05-01T00:00:00Z"
+    )
+    d["dependabot_prs"] = [held_sha_pr(), later]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-70")
+    assert ("newer_version", f"Dependabot #71 proposes {SHA[2]}") in found.triggers
+
+
+def test_a_later_merged_commit_sha_ends_the_hold():
+    d = data()
+    merged = pr(
+        71,
+        f"Bump actions/checkout from {SHA[0]} to {SHA[2]}",
+        "MERGED",
+        "2026-05-01T00:00:00Z",
+        "2026-05-02T00:00:00Z",
+        "carol",
+    )
+    d["dependabot_prs"] = [held_sha_pr(), merged]
+    assert "dependabot-pr-70" not in flagged(d)
+
+
+def test_an_older_sha_merged_after_the_hold_does_not_end_it():
+    d = data()
+    older = pr(
+        69,
+        f"Bump actions/checkout from {SHA[0]} to 0123456789abcdef0123456789abcdef01234567",
+        "MERGED",
+        "2025-12-01T00:00:00Z",
+        "2026-03-01T00:00:00Z",  # merged after the hold, but proposed before it
+        "carol",
+    )
+    d["dependabot_prs"] = [held_sha_pr(), older]
+    assert "dependabot-pr-70" in flagged(d)

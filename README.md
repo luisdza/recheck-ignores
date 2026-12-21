@@ -89,7 +89,10 @@ the issues. The action needs no checkout and no setup: GitHub-hosted runners alr
 It writes the report to the job summary, then keeps the issues, labelled `security-recheck`, up to date:
 
 - a new decision that needs another look opens an issue
-- when review details change, the issue is updated and a comment records the current details
+- when review details change, the issue is updated and a comment records the current details;
+  ages and EPSS scores are kept current by editing the issue, which notifies no one, so a daily
+  run does not comment just because a day passed
+- a second issue for the same decision, from overlapping runs, is closed as a duplicate
 - once nothing is flagged (the alert was fixed, or someone made a fresh decision), the issue is closed
   with a comment
 - issues from a source that could not be read in that run are left alone, so a lost permission never

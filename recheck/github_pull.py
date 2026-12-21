@@ -8,8 +8,10 @@ it) comes back as {"unavailable": message}, and the analysis skips it.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 Json = dict[str, Any]  # one object from a GitHub API response
@@ -76,8 +78,13 @@ query($q: String!, $endCursor: String) {
 """
 
 
-def gh(*args: str) -> tuple[int, str]:
-    """Run gh with these arguments; return its exit code, and its output or error."""
+def gh(*args: str, token: str | None = None) -> tuple[int, str]:
+    """Run gh with these arguments; return its exit code, and its output or error.
+
+    Args:
+        args: gh's arguments.
+        token: a token to use instead of GH_TOKEN, the read token.
+    """
     # gh comes from PATH and gets a list, never a shell string; a failure is the caller's to read.
     p = subprocess.run(  # noqa: S603
         ["gh", *args],  # noqa: S607
@@ -85,6 +92,7 @@ def gh(*args: str) -> tuple[int, str]:
         text=True,
         encoding="utf-8",
         check=False,
+        env={**os.environ, "GH_TOKEN": token} if token else None,
     )
     return p.returncode, p.stdout if p.returncode == 0 else (p.stdout or p.stderr)
 
@@ -311,17 +319,39 @@ def dependabot_prs(repo: str) -> list[Json] | Unavailable:
         return {"unavailable": str(exc)}
 
 
-def repository_visibility(repo: str) -> str:
+def visibility(meta: Json) -> str:
+    """Public or private, from a repository object; internal counts as private."""
+    private = meta.get("private") or meta.get("visibility") in {"private", "internal"}
+    return "private" if private else "public"
+
+
+def repository_visibility(repo: str, token: str | None = None) -> str:
     """Return public/private, or unavailable if the repository cannot be inspected."""
-    code, out = gh("api", f"repos/{repo}")
-    if code != 0:
+    code, out = gh("api", f"repos/{repo}", token=token)
+    try:
+        return visibility(json.loads(out)) if code == 0 else "unavailable"
+    except (ValueError, AttributeError):
         return "unavailable"
-    meta = json.loads(out)
-    return (
-        "private"
-        if meta.get("private") or meta.get("visibility") in ("private", "internal")
-        else "public"
-    )
+
+
+def workflow_visibility(workflow_repo: str) -> str:
+    """Who can read this workflow run's logs and job summary: its repository's visibility.
+
+    The run's event payload says, when it names the repository; otherwise ask GitHub, with the
+    read token and then the issues token, since a token for another repository may not see it.
+    """
+    try:
+        path = os.environ.get("GITHUB_EVENT_PATH") or ""
+        event = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
+        repo = event.get("repository") if isinstance(event, dict) else None
+        if isinstance(repo, dict) and ("private" in repo or "visibility" in repo):
+            return visibility(repo)
+    except (OSError, ValueError):
+        pass
+    found = repository_visibility(workflow_repo)
+    if found == "unavailable" and os.environ.get("ISSUES_TOKEN"):
+        found = repository_visibility(workflow_repo, token=os.environ["ISSUES_TOKEN"])
+    return found
 
 
 def check_issue_destination(source_repo: str, issues_repo: str) -> str | None:

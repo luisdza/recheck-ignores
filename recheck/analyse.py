@@ -362,8 +362,7 @@ def _lookup_installed(installed: dict[str, str], ecosystem: str, name: str) -> s
         for k, val in installed.items()
         if ":" in k
         and k.split(":", 1)[0] in ECOSYSTEM_ALIASES
-        and norm_pkg(k.split(":", 1)[0], k.split(":", 1)[1])
-        == norm_pkg(k.split(":", 1)[0], name)
+        and norm_pkg(k.split(":", 1)[0], k.split(":", 1)[1]) == norm_pkg(k.split(":", 1)[0], name)
     ]
     return matches[0] if len(matches) == 1 else None
 
@@ -731,16 +730,22 @@ class HeldBack:
     later: list[tuple[Json, str]]  # (pull request, version it proposes), after this one
 
 
-def _merged_covers(later: list[tuple[Json, str]], new: str, new_key: VersionKey | None) -> bool:
-    """Return True only if a later merged PR actually proposed a version >= `new`."""
+def _merged_covers(later: list[tuple[Json, str]], new: str, held_since: datetime) -> bool:
+    """Whether a later merged PR reached the held-back version, or went past it.
+
+    Versions that cannot be compared, such as the commit SHAs Dependabot proposes for actions
+    pinned without a version comment, are judged by order instead: Dependabot only proposes
+    newer versions, so a PR opened after the held one proposes a newer version.
+    """
+    new_key = version(new)
     for q, proposed in later:
         if q.get("state") != "MERGED":
             continue
-        if new_key is not None:
-            prop_key = version(proposed)
-            if prop_key is not None and prop_key >= new_key:
+        proposed_key = version(proposed)
+        if new_key is not None and proposed_key is not None:
+            if proposed_key >= new_key:
                 return True
-        elif proposed == new:
+        elif proposed == new or when(q["createdAt"]) > held_since:
             return True
     return False
 
@@ -790,7 +795,7 @@ def held_packages(
         ]
         have = _lookup_installed(installed, eco, name)
         have_key, new_key = version(have), version(new)
-        if _merged_covers(later, new, new_key) or (
+        if _merged_covers(later, new, p_created) or (
             have_key is not None and new_key is not None and have_key >= new_key
         ):
             continue
@@ -840,13 +845,15 @@ def _evidence_truncated(p: Json) -> bool:
 
 
 def _proposes_newer(q: Json, proposed: str, held: HeldBack) -> bool:
-    """Whether a later pull request still offers the held-back version, or a later one."""
+    """Whether a later pull request still offers the held-back version, or a later one.
+
+    The caller passes only PRs opened after the decision. Versions that cannot be compared,
+    such as commit SHAs, count: Dependabot only proposes newer versions.
+    """
     if q.get("state") == "MERGED":
         return False  # merged below the held version: it is installed, not on offer
     new_key, proposed_key = version(held.new), version(proposed)
-    if new_key is None or proposed_key is None:
-        return proposed == held.new
-    return proposed_key >= new_key
+    return new_key is None or proposed_key is None or proposed_key >= new_key
 
 
 def held_back_decision(

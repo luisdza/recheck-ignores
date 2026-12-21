@@ -58,7 +58,7 @@ def test_private_source_cannot_be_sent_to_public_issue_repo(monkeypatch):
         "owner/public": (0, '{"private": false, "visibility": "public"}'),
     }
     monkeypatch.setattr(
-        github_pull, "gh", lambda *args: visibilities[args[-1].rsplit("repos/", 1)[-1]]
+        github_pull, "gh", lambda *args, **_: visibilities[args[-1].rsplit("repos/", 1)[-1]]
     )
     error = github_pull.check_issue_destination("owner/private", "owner/public")
     assert error is not None

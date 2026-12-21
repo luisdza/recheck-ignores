@@ -65,6 +65,32 @@ def probability(value: str) -> float:
     return result
 
 
+def publication_error(data: Json) -> str | None:
+    """Refuse to put a private repository's findings in a public workflow run's logs.
+
+    In GitHub Actions the report goes to the log and the job summary, which anyone who can
+    see the workflow's repository can read. Outside Actions it goes to a person's terminal.
+    """
+    workflow_repo = os.environ.get("GITHUB_REPOSITORY")
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not workflow_repo:
+        return None
+    private = (data.get("settings") or {}).get("private")
+    if private is False:
+        return None  # a public repository's findings: nothing more to hide
+    source = "private" if private else github_pull.repository_visibility(data["repo"])
+    if source == "public" or github_pull.workflow_visibility(workflow_repo) == "private":
+        return None
+    if source == "private":
+        return (
+            f"Refusing to report on private repository {data['repo']} in a workflow run of "
+            f"{workflow_repo}, whose logs and job summary are not private"
+        )
+    return (
+        f"Cannot verify that a workflow run of {workflow_repo} keeps the report on "
+        f"{data['repo']} private; not reporting"
+    )
+
+
 def report(data: Json, decisions: list[Decision]) -> str:
     """The Markdown report: what was read, what needs another look, and every decision."""
     flagged = [d for d in decisions if d.triggers]
@@ -161,6 +187,8 @@ def main() -> None:
             out.write_text(json.dumps(data, indent=2), encoding="utf-8")
             print(f"saved -> {out}")
 
+    if refusal := publication_error(data):  # before anything about the findings is printed
+        raise SystemExit(refusal)
     decisions = analyse(data, Policy(review_days=args.review_days, epss=args.epss))
     text = report(data, decisions)
     print(text)
