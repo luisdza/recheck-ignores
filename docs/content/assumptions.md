@@ -67,6 +67,11 @@ scanning alert, gives `assumption_unverifiable`.
 - **Weak point:** for a held-back update with no alerts, the answer comes from Dependabot's title
   prefix alone. That prefix reflects how Dependabot classified the dependency when it opened the
   pull request.
+- **What to expect for a package with no alerts,** such as `typescript`: a `(deps-dev)` title
+  gives unknown, never supported. The decision's state stays `unknown`, and it keeps an
+  `assumption_unverifiable` trigger, for as long as the hold lasts. Name `dev-only` there to be
+  told if the title ever says `(deps)`, or if an alert for the package turns out runtime-scoped,
+  not to make the decision supported. The issue says so in a note under its assumptions.
 
 ### not-installed
 

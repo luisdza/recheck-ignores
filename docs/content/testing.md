@@ -143,6 +143,7 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 | `past_due` | `test_open_alerts_are_grouped_per_package_and_flagged_past_their_severity_limit` |
 | `auto_dismissed_severe` | `test_auto_dismissed_alerts_are_one_decision_per_rule_flagged_only_when_severe` |
 | `dependabot_ignored` | `test_a_maintainers_ignore_command_is_flagged_because_no_newer_update_will_come` |
+| `command_not_obeyed` | `test_an_ignore_dependabot_did_not_obey_is_flagged_while_the_pull_request_stays_open` |
 | `group_details_unavailable` | `test_unparseable_or_incomplete_group_is_flagged_instead_of_lost` |
 | `newer_version` | `test_a_held_back_update_reopens_when_a_newer_version_is_proposed` |
 | `secret_open` | `test_an_open_secret_is_always_flagged` |
@@ -158,6 +159,7 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 |---|---|
 | `assumes:` is read from anywhere in the reason | `test_assumptions_are_read_from_anywhere_in_the_reason` |
 | `dev-only` | `test_a_development_scoped_alert_supports_dev_only`, `test_dev_only_on_a_held_back_update_is_judged_by_dependabots_title` |
+| An issue explains why title-only `dev-only` stays unknown, without posting news | `test_the_title_only_dev_only_note_does_not_change_the_fingerprint` |
 | `not-installed` | `test_an_installed_package_contradicts_not_installed` |
 | `no-fix` | `test_a_published_fix_contradicts_no_fix` |
 | `low-exploitation` | `test_low_exploitation_is_tested_against_the_epss_threshold` |
@@ -183,6 +185,11 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 | A reason never comes from an untrusted commenter | `test_a_deleted_closers_reason_is_never_taken_from_an_untrusted_commenter` |
 | An unignore on another pull request ends an ignore, within a known scope, once Dependabot acted on it | `test_an_unignore_dependabot_did_not_act_on_ends_nothing`, `test_cross_pr_unignore_respects_identity_trust_and_order`, `test_cross_pr_unignore_requires_known_branch_and_ignore_timestamp`, `test_cross_pr_unignore_does_not_remove_manual_closure_or_cross_directories`, `test_group_unignore_only_clears_dependencies_in_its_known_scope` |
 | A grouped pull request closed by Dependabot holds only what is still ignored | `test_bot_closed_group_only_holds_actively_ignored_packages`, `test_group_retains_all_active_targets_and_uses_a_remaining_targets_command`, `test_group_closure_or_ignore_this_holds_every_package`, `test_group_ignore_targets_use_ecosystem_normalization` |
+| An unobeyed command is not flagged too soon, from an untrusted commenter, or once withdrawn | `test_an_unobeyed_command_is_not_flagged_too_soon_untrusted_or_withdrawn` |
+| A reopen command ends a hold only once the pull request was reopened | `test_a_reopen_command_ends_a_hold_only_once_the_pull_request_was_reopened` |
+| A command Dependabot obeyed before someone reopened the pull request is not flagged | `test_a_command_dependabot_obeyed_before_a_reopen_is_not_flagged` |
+| The words beside the command in force stay the reason after a later remark | `test_the_words_beside_the_command_stay_the_reason_after_a_later_remark` |
+| A declaration ending the reason is not run into recheck's notes | `test_a_declaration_ending_the_reason_is_not_run_into_recheck_notes` |
 | A bare unignore ends nothing | `test_a_bare_unignore_is_not_a_command_and_ends_nothing` |
 | An earlier ignore of that package outlives a later, lower closure | `test_an_earlier_hold_is_kept_only_for_the_package_its_ignore_names`, `test_later_closure_only_supersedes_an_ignore_when_it_covers_the_target`, `test_preserved_ignore_is_still_suppressed_by_a_covering_merge_or_installation` |
 | Untriaged alerts can be left out | `test_untriaged_alerts_can_be_left_out` |

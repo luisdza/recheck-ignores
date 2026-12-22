@@ -181,6 +181,16 @@ def history_line(d: Decision, today: date, before: str | None) -> str:
     return line + (f" ({'; '.join(changes)})" if changes else " (details changed)")
 
 
+# Said once in the body, not in the trigger text, so existing issues are edited without a comment.
+TITLE_ONLY_DEV_ONLY = (
+    "- Note: with no Dependabot alert for the package, `dev-only` rests on Dependabot's title "
+    "alone, which can contradict it but never support it. It stays unknown, with "
+    "`assumption_unverifiable`, for as long as the hold lasts. That is expected: the trigger "
+    "keeps the claim visible, and fires as `assumption_contradicted` if the title says `(deps)` "
+    "or an alert shows the package at runtime."
+)
+
+
 def assumption_lines(d: Decision) -> list[str]:
     """The assumptions the reason names, as tested; or how to name some."""
     if d.checks:
@@ -192,6 +202,14 @@ def assumption_lines(d: Decision) -> list[str]:
                 f"- `{name}` is also behind: {', '.join(others)}"
                 for name, others in d.shared_with.items()
             ],
+            *(
+                [TITLE_ONLY_DEV_ONLY]
+                if any(
+                    c.name == "dev-only" and c.status == "unknown" and c.basis == "indirect"
+                    for c in d.checks
+                )
+                else []
+            ),
             "",
         ]
     if d.decided_by is None:

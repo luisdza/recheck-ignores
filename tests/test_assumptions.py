@@ -93,11 +93,40 @@ def test_dev_only_on_a_held_back_update_is_judged_by_dependabots_title():
             ],
         )
     ]
-    assert decision(d, "dependabot-pr-20").state == "unknown"
+    found = decision(d, "dependabot-pr-20")
+    assert found.state == "unknown"
+    assert issues.TITLE_ONLY_DEV_ONLY in issues.body(found, "owner/site")
     d["dependabot_prs"][0]["title"] = "build(deps): bump vitest from 1.0.0 to 2.0.0"
     found = decision(d, "dependabot-pr-20")
     assert found.state == "contradicted"
     assert "production dependency" in found.triggers[-1][1]
+    assert issues.TITLE_ONLY_DEV_ONLY not in issues.body(found, "owner/site")
+
+
+def test_the_title_only_dev_only_note_does_not_change_the_fingerprint():
+    d = data()
+    d["dependabot_prs"] = [
+        pr(
+            20,
+            "build(deps-dev): bump vitest from 1.0.0 to 2.0.0",
+            "CLOSED",
+            "2026-05-01T00:00:00Z",
+            "2026-05-02T00:00:00Z",
+            "carol",
+            comments=[
+                {
+                    "author": "carol",
+                    "createdAt": "2026-05-02T00:00:00Z",
+                    "body": "Test runner only. assumes: dev-only",
+                }
+            ],
+        )
+    ]
+    found = decision(d, "dependabot-pr-20")
+    before = issues.state(found)
+    assert issues.TITLE_ONLY_DEV_ONLY in issues.body(found, "owner/site")
+    assert issues.state(found) == before
+    assert issues.TITLE_ONLY_DEV_ONLY not in issues.body(decision(d), "owner/site")
 
 
 def test_an_installed_package_contradicts_not_installed():

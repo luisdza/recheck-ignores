@@ -232,6 +232,9 @@ class Decision:
     prs: list[Json] = field(default_factory=list)  # the pull requests behind it, oldest first
     checks: list[Check] = field(default_factory=list)  # the assumptions its reason names, tested
     shared_with: dict[str, list[str]] = field(default_factory=dict)  # assumption -> other decisions
+    # The decider's own words, where `assumes:` is read; None: the whole reason. A note recheck
+    # adds to the reason would otherwise run into a declaration that ends it.
+    stated: str | None = None
 
     @property
     def kind(self) -> str:
@@ -547,6 +550,20 @@ def _cross_unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json)
             del ignores[key]
 
 
+def _reopened_after(comment: Json, pr: Json) -> bool:
+    """Whether the pull request was reopened after this comment, as a reopen command asks.
+
+    It was if it is open now, or if it was last closed after the comment: it can be closed
+    again only once reopened. Otherwise nothing shows Dependabot obeyed the command, and
+    applying it would hide a hold that may still be in force.
+    """
+    if pr.get("state") == "OPEN":
+        return True
+    closed = ts(pr.get("lastClosedAt")) or ts(pr.get("closedAt"))
+    said = ts(comment.get("createdAt"))
+    return closed is not None and said is not None and closed > said
+
+
 def _directive_lines(comment: Json, pr: Json) -> list[str]:
     """Accept all trusted commands, or only possible closure commands from other authors."""
     lines = (comment.get("body") or "").splitlines()
@@ -587,7 +604,11 @@ def _dependabot_directives(
                 _unignore(ignores, unignore, pr)
             elif DEPENDABOT_CLOSE.match(line):
                 close_cmd = c
-            elif (m := DEPENDABOT_COMMAND.match(line)) and m.group(1).lower() == "reopen":
+            elif (
+                (m := DEPENDABOT_COMMAND.match(line))
+                and m.group(1).lower() == "reopen"
+                and _reopened_after(c, pr)
+            ):
                 close_cmd = None
                 ignores.pop("this", None)
     return ignores, close_cmd
@@ -1095,8 +1116,14 @@ def _decider(
     return (cmd.get("author") if cmd else None), at or ts(p.get("closedAt")) or when(p["createdAt"])
 
 
-def _rationale(p: Json, login: str | None) -> str | None:
-    """The decider's last trusted comment (else review) with something besides bot commands."""
+def _rationale(p: Json, login: str | None, anchor: Json | None = None) -> str | None:
+    """The decider's reason: the words beside their command, else their last trusted comment.
+
+    `anchor` is the comment holding the command in force. When it has words besides bot
+    commands, they are the reason, so a later remark such as "tracking in #88" does not replace
+    it. Without an anchor, or when it holds only commands, the decider's last trusted comment
+    (else review) with something besides bot commands is the reason.
+    """
     if not login:
         return None  # a deleted account: never match it against another login
     # GitHub let the closer close the PR, which needs triage access, so their own words count
@@ -1104,14 +1131,14 @@ def _rationale(p: Json, login: str | None) -> str | None:
     closer = closed_by_person(p) and login == p.get("closedBy")
     for items in (_sorted_comments(p), p.get("reviews") or []):
         said = [
-            cleaned
+            (c, cleaned)
             for c in items
             if c.get("author") == login
             and ((closer and not _is_bot_comment(c)) or _is_trusted_human(c, p))
             and (cleaned := _strip_dependabot_commands(c.get("body") or ""))
         ]
         if said:
-            return said[-1]
+            return next((text for c, text in said if c is anchor), said[-1][1])
     return None
 
 
@@ -1159,8 +1186,11 @@ def held_back_decision(
     login, decided_at = _decider(p, active_ignore, close_cmd)
     decided_by = login or ("a deleted account" if closed_by_person(p) else "unknown")
 
-    # Prefer the decider's own words over bare @dependabot commands.
-    rationale = _rationale(p, login)
+    # Prefer the decider's own words over bare @dependabot commands, and the words beside the
+    # command in force over a later remark. A person who closed it gave no command, so their
+    # last comment stands.
+    anchor = None if closed_by_person(p) else (active_ignore or close_cmd)
+    rationale = _rationale(p, login, anchor)
     command = (ignore_line or "@dependabot ignore") if active_ignore is not None else None
     reason = (
         rationale
@@ -1190,6 +1220,7 @@ def held_back_decision(
                 key=lambda q: when(q["createdAt"]),
             ),
         ],
+        stated=rationale or "",
     )
     if not truncated:
         rules.no_reason(d, rationale, "closed")
@@ -1229,13 +1260,85 @@ def held_back_decision(
     return d
 
 
+def _unobeyed_command(
+    p: Json, directive: tuple[dict[str, tuple[Json, str]], Json | None], now: datetime
+) -> tuple[Json, str] | None:
+    """The latest trusted ignore or close command Dependabot has not acted on, with its line.
+
+    Dependabot closes a pull request on an ignore or close command. One still open more than
+    DEPENDABOT_ACTS_WITHIN after such a command shows Dependabot did not obey it, so the
+    decision it records is not in force, and nothing else would show it.
+    """
+    if p.get("state") != "OPEN":
+        return None
+    ignores, close_cmd = directive
+    commands = [*ignores.values(), *([(close_cmd, "@dependabot close")] if close_cmd else [])]
+    if p.get("closedByBot") and str(p.get("closedBy") or "").removesuffix("[bot]") == "dependabot":
+        # Dependabot closed it and someone reopened it: a command before that close was obeyed,
+        # and reopening lifts what it recorded, as GitHub documents. A saved pull from before
+        # the close time was recorded cannot tell, so it says nothing.
+        last_close = ts(p.get("lastClosedAt"))
+        commands = [
+            (c, line)
+            for c, line in commands
+            if last_close is not None
+            and (said := ts(c.get("createdAt"))) is not None
+            and said > last_close
+        ]
+    late = [
+        (c, line)
+        for c, line in commands
+        if (said := ts(c.get("createdAt"))) is not None and now - said > DEPENDABOT_ACTS_WITHIN
+    ]
+    return max(late, key=lambda cl: when(cl[0]["createdAt"])) if late else None
+
+
+def unobeyed_command_decision(rules: Rules, p: Json, command: Json, line: str) -> Decision:
+    """The decision behind an open pull request whose ignore or close command was not obeyed.
+
+    It has the ID a held-back decision for the same pull request has, so one issue follows it
+    once Dependabot closes the pull request.
+    """
+    login = command.get("author")
+    said = when(command["createdAt"])
+    rationale = _rationale(p, login, command)
+    eco = pr_ecosystem(p)
+    updates, _ = pr_updates(p)
+    d = Decision(
+        f"dependabot-pr-{p['number']}",
+        "dependabot_prs",
+        f"pull request still open after {line}",
+        p["url"],
+        login or "unknown",
+        said,
+        rationale or line,
+        packages=[(eco, name) for name, _, _ in updates],
+        prs=[p],
+    )
+    rules.no_reason(d, rationale, "told Dependabot")
+    d.triggers.append(
+        (
+            "command_not_obeyed",
+            (
+                f"{line} was posted {said:%Y-%m-%d %H:%M} UTC, but Dependabot has not closed "
+                "the pull request, so the update is not held back"
+            ),
+        )
+    )
+    return d
+
+
 def held_back_updates(rules: Rules, prs: list[Json], installed: dict[str, str]) -> list[Decision]:
-    """One decision per Dependabot pull request held back that still applies."""
+    """One decision per Dependabot pull request held back that still applies.
+
+    Also one per open pull request whose trusted ignore or close command Dependabot did not
+    obey: see _unobeyed_command.
+    """
     external = _cross_pr_unignores(prs)
     directives = {p["number"]: _dependabot_directives(p, external.get(p["number"])) for p in prs}
     active, incomplete = held_packages(prs, installed, directives)
     by_number = {p["number"]: p for p in prs}
-    return [
+    held = [
         held_back_decision(
             rules,
             by_number[number],
@@ -1245,6 +1348,12 @@ def held_back_updates(rules: Rules, prs: list[Json], installed: dict[str, str]) 
         )
         for number in sorted(active.keys() | incomplete.keys())
     ]
+    unobeyed = [
+        unobeyed_command_decision(rules, p, *found)
+        for p in prs
+        if (found := _unobeyed_command(p, directives[p["number"]], rules.now))
+    ]
+    return sorted(held + unobeyed, key=lambda d: int(d.id.rsplit("-", 1)[-1]))
 
 
 def code_scanning(rules: Rules, alerts: list[Json]) -> list[Decision]:
@@ -1385,7 +1494,7 @@ def analyse(
     evidence = read_evidence(data, rules, installed, checked_at or rules.now)
     resting_on: defaultdict[str, list[str]] = defaultdict(list)
     for d in decisions:
-        d.checks = assumptions.check(d.reason, d, evidence)
+        d.checks = assumptions.check(d.reason if d.stated is None else d.stated, d, evidence)
         if d.source == "dependabot_prs" and d.prs and _evidence_truncated(d.prs[0]):
             d.checks.append(
                 Check(
