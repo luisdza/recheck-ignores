@@ -2,9 +2,9 @@
 
 Dismissing a vulnerability doesn’t remove it. It moves it off today’s to-do list.
 
-Life happens, and controls change. The vulnerability may be unchanged, but the reason for accepting the risk may no longer hold.
+The vulnerability may be unchanged, but the reason for accepting the risk may no longer hold.
 
-Recheck Ignores works alongside your existing security scanners to flag exceptions for human review when their supporting evidence changes or goes stale, not just when they expire.
+Recheck Ignores runs in GitHub Actions alongside your existing security scanners, flagging exceptions for human review when their supporting evidence changes or goes stale, not just when they expire.
 
 ## Quick start (5 minutes)
 
