@@ -13,6 +13,7 @@ group = "Using it"
 - Use a separate read token and issues token.
 - Pin the action with a lock file, and move the pin after `v1` moves.
 - Release a new version, and run recheck locally on a saved pull.
+- Write an evidence report.
 
 ## Before you read
 
@@ -71,6 +72,7 @@ Every input is optional. Set them under `with:` in the workflow step.
 | `epss` | `0.1` | the EPSS probability, from 0 to 1, that counts as elevated |
 | `untriaged` | `true` | any other value leaves out alerts nobody has decided about |
 | `evidence-days` | `7` | evidence older than this many days cannot support an assumption |
+| `evidence-report` | _(off)_ | a file path: also write the [evidence report](@/evidence-report.md) there |
 
 The action rejects `review-days` and `evidence-days` that are not positive whole numbers, and an
 `epss` outside 0 to 1. The docs build checks that this table names every input in `action.yml`.
@@ -253,6 +255,23 @@ keep it private, and do not attach it to an issue.
 
 **Verified:** steps 2 and 3 were followed on 2026-12-21 against this repository. The reloaded
 report matched the first one, apart from the `saved ->` line.
+
+## Write an evidence report
+
+The [evidence report](@/evidence-report.md) is a local JSON file of counts and codes. It does not
+change the report or the issues.
+
+1. Pick a path, such as `recheck-evidence.json`. Expected result: nothing is written until you ask.
+2. In a workflow, set it under `with:`: `evidence-report: recheck-evidence.json`. On the command
+   line, add `--evidence-report recheck-evidence.json`. Expected result: after the report, the run
+   prints `Wrote the evidence report (schema 1) to this runner.`
+3. Open the file. Expected result: `coverage.in_scope` is the number of decisions in the report,
+   and `authorization` is `not_assessed` in every decision.
+4. To keep it from a workflow, add an upload step for that path. Expected result: the file is an
+   artifact, readable by anyone who can read the workflow's runs.
+
+**Warning:** the file lists a repository's open weaknesses by package and number. Decide who may
+read it before you upload it, and do not attach it to an issue.
 
 ## Check your understanding
 

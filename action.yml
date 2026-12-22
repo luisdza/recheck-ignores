@@ -37,6 +37,11 @@ inputs:
   evidence-days:
     description: Evidence older than this many days cannot support a decision's assumptions.
     default: "7"
+  evidence-report:
+    description: >-
+      A file path to also write a minimized evidence report to, as JSON. Empty, the default,
+      writes none. The file stays on the runner; nothing is uploaded.
+    default: ""
 
 runs:
   using: composite
@@ -51,6 +56,9 @@ runs:
               --issues-repo "$RECHECK_ISSUES_REPO")
         if [ "$RECHECK_OPEN_ISSUES" = "true" ]; then args+=(--open-issues); fi
         if [ "$RECHECK_UNTRIAGED" != "true" ]; then args+=(--skip-untriaged); fi
+        if [ -n "$RECHECK_EVIDENCE_REPORT" ]; then
+          args+=(--evidence-report "$RECHECK_EVIDENCE_REPORT")
+        fi
         "$python" "$GITHUB_ACTION_PATH/recheck/recheck.py" "${args[@]}"
       env:
         RECHECK_REPO: ${{ inputs.repo }}
@@ -60,6 +68,8 @@ runs:
         RECHECK_EPSS: ${{ inputs.epss }}
         RECHECK_EVIDENCE_DAYS: ${{ inputs.evidence-days }}
         RECHECK_UNTRIAGED: ${{ inputs.untriaged }}
+        RECHECK_EVIDENCE_REPORT: ${{ inputs.evidence-report }}
+        RECHECK_ACTION_REF: ${{ github.action_ref }}
         GH_TOKEN: ${{ inputs.read-token }}
         ISSUES_TOKEN: ${{ inputs.issues-token }}
         RECHECK_DEFAULT_WRITER: ${{ inputs.issues-token == github.token }}

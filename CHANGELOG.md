@@ -4,7 +4,15 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
-Nothing yet.
+- Add an opt-in evidence report (`evidence-report` input, `--evidence-report PATH`): a versioned,
+  minimized JSON file that classifies each decision by disposition, claim outcome and cohort, with
+  denominators that keep every unknown. It holds no comment text, logins, URLs or secrets, and says
+  `not_assessed` for authorization. The printed report, the issues and the states are unchanged.
+- Give each claim a reason code and a basis (`observed`, `indirect`, `attested` or `absent`).
+- Record the numeric repository id in a pull, so a rename is recognised.
+- Document the model in decision 12: seven things kept apart, rebuttal against undercutting, and
+  how the model maps to the v1 states.
+- Check the evidence report page against the code in the docs build.
 
 ## v1.0.1 — 2026-12-21
 

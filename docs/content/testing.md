@@ -28,16 +28,17 @@ the end names the test that proves each behaviour, and lists what no test covers
 
 ## The tests
 
-There are 102 test functions in four files. pytest counts 113 tests, because some functions run
+There are 151 test functions in five files. pytest counts 244 tests, because some functions run
 once for each of several inputs. Each function's name states the behaviour it proves, such as
 `test_a_90_day_exception_is_invalidated_on_day_two`.
 
 | File | Tests | What it covers |
 |---|---|---|
-| `tests/test_analyse.py` | 42 | Finding decisions, the triggers, held-back updates, the report, and the publication guard |
-| `tests/test_assumptions.py` | 25 | Named assumptions, shared assumptions, evidence that is missing or old, and states |
-| `tests/test_issues.py` | 28 | Opening, editing, commenting on and closing issues; history; labels; sanitising text |
-| `tests/test_pull.py` | 7 | Reading from GitHub: paging, search windows, errors, and the destination guard |
+| `tests/test_analyse.py` | 48 | Finding decisions, the triggers, held-back updates, the report, and the publication guard |
+| `tests/test_assumptions.py` | 28 | Named assumptions, shared assumptions, evidence that is missing or old, and states |
+| `tests/test_evidence.py` | 28 | The evidence report: dispositions, claim outcomes, cohorts, coverage counts, privacy and the command line |
+| `tests/test_issues.py` | 33 | Opening, editing, commenting on and closing issues; history; labels; sanitising text |
+| `tests/test_pull.py` | 14 | Reading from GitHub: paging, search windows, errors, and the destination guard |
 
 **The sample pull.** `tests/sample.py` holds one pull of the fictional repository `owner/site`,
 pulled on 2026-06-01, shaped like GitHub's responses. Most tests take a fresh copy with `data()`,
@@ -54,7 +55,7 @@ Each command below runs from the top folder of the repository, and matches a ste
 
 1. Install the tests' and linters' pinned versions: `pip install -r requirements-lint.txt`.
    Expected result: pytest, ruff, mypy, actionlint, shellcheck and zizmor are installed.
-2. Run the tests: `pytest -q`. Expected result: `113 passed`.
+2. Run the tests: `pytest -q`. Expected result: `244 passed`.
 3. Run ruff: `ruff check . && ruff format --check .`. Expected result: `All checks passed!`, and
    every file already formatted.
 4. Run mypy: `mypy`. Expected result: `Success: no issues found`.
@@ -63,7 +64,7 @@ Each command below runs from the top folder of the repository, and matches a ste
    `No findings to report` from zizmor.
 6. Check the docs against the code: `python docs/check/check_docs.py`. Expected result:
    `The docs match the code.`
-7. Check the diagrams: `node docs/check/mermaid.mjs`. Expected result: `14 of 14 diagrams parse`,
+7. Check the diagrams: `node docs/check/mermaid.mjs`. Expected result: `15 of 15 diagrams parse`,
    or the current count.
 8. Build the site: `zola --root docs build`. Expected result: `Done`, with no broken links.
 
@@ -201,6 +202,32 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 | History: a line for each change of news; only recheck's lines, newest kept | `test_news_adds_a_history_line_saying_what_changed`, `test_only_lines_recheck_wrote_are_kept_and_only_the_newest` |
 | Each issue carries its kind's label | `test_an_issue_gets_its_kind_label_once_and_loses_a_stale_one` |
 | A renamed trigger retitles old issues without a comment | `test_a_renamed_trigger_retitles_old_issues_without_commenting` |
+
+### The evidence report
+
+| Behaviour | Test |
+|---|---|
+| Every labelled scenario is classified as the rules say | `test_each_labelled_scenario_is_classified_as_the_rules_say` |
+| The v1 state and the cohort agree | `test_the_v1_state_and_the_cohort_agree_as_decision_12_says` |
+| A pull request title is indirect evidence, and not enough alone | `test_a_pull_request_title_is_indirect_evidence`, `test_a_development_title_is_not_enough_to_support_a_claim` |
+| Cut-off comments leave a decision partial | `test_cut_off_comments_leave_the_decision_partial` |
+| Evidence is named, and never called runtime assurance | `test_a_claim_names_its_evidence_and_never_says_it_is_runtime_assurance` |
+| A repository claim is attested and points at the file | `test_a_repository_claim_is_attested_and_points_at_the_file_not_its_text` |
+| No decision is dropped from a denominator | `test_no_decision_is_dropped_from_any_denominator`, `test_every_category_is_reported_even_at_zero` |
+| The sample pull's coverage numbers | `test_coverage_counts_what_the_sample_pull_holds` |
+| An unassessable claim keeps a decision out of the numerator | `test_one_unassessable_claim_keeps_the_decision_out_of_the_numerator`, `test_a_supported_claim_and_a_contradicted_claim_are_both_assessable` |
+| An unknown actor is counted, never named | `test_an_unknown_actor_is_counted_and_never_named` |
+| A missing time is reported missing | `test_a_missing_time_is_reported_missing_not_made_up` |
+| Identity: ecosystems, renames and older pulls | `test_the_same_package_name_in_two_ecosystems_is_two_identities`, `test_a_renamed_repository_keeps_its_identity_and_decision_ids`, `test_an_older_pull_without_a_repository_id_says_so` |
+| Each source says how it was read | `test_each_source_says_how_it_was_read` |
+| No comment text, login, URL or response body | `test_the_report_holds_no_comment_text_login_url_or_response_body` |
+| The same pull gives the same text | `test_the_report_is_the_same_text_for_the_same_pull` |
+| The policy digest changes only with what shapes the run | `test_the_policy_digest_changes_with_what_shapes_the_run_and_nothing_else` |
+| The report never changes a state | `test_every_decision_state_is_unchanged_by_the_report` |
+| Review reasons are trigger names only | `test_review_reasons_are_the_trigger_names_only` |
+| The interpretation notes say what is not established | `test_the_interpretation_notes_say_what_the_report_does_not_establish` |
+| The command line writes it only when asked | `test_the_command_line_writes_the_report_only_when_asked`, `test_the_command_line_records_the_action_ref_it_is_given`, `test_skipping_untriaged_alerts_leaves_them_out_of_the_report` |
+| An alert with no security data does not break it | `test_an_alert_with_no_security_data_does_not_break_the_report` |
 
 ### Reading from GitHub, and the guards
 

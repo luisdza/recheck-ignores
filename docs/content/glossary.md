@@ -56,6 +56,18 @@ assumptions in the comment they write when they dismiss an alert or close a pull
   one named, testable part of it.
 - **In the code:** `references`, `BUILTINS` and `load_shared` in `recheck/assumptions.py`.
 
+### Authorization
+
+Whether a person with the authority to accept a risk did so. recheck cannot observe it: GitHub
+records who dismissed an alert, not whether they were allowed to. The
+[evidence report](@/evidence-report.md) says `not_assessed` for every decision.
+
+- **Example:** bob dismissed an alert. His login is a record; his authority to accept the risk is
+  not something GitHub reports.
+- **Not to be confused with:** the [actor](@/evidence-report.md#decision-fields), who recorded the
+  disposition, or with the state `supported`, which says the claims held.
+- **In the code:** `authorization` in `recheck/evidence.py`.
+
 ### Auto-dismissed
 
 Describes alerts that a Dependabot auto-triage rule closed, rather than a person. recheck treats
@@ -75,6 +87,27 @@ unknown), the evidence found, and the trigger it adds, if any.
 - **Example:** `dev-only: supported, every observed alert for it is development-scoped`.
 - **Not to be confused with:** a CI check on a pull request.
 - **In the code:** `Check` and `check_one` in `recheck/assumptions.py`.
+
+### Claim
+
+A statement a reason makes, named after `assumes:`. It is tested against evidence, and the result
+is a claim outcome such as `supported_by_observation` or `source_unavailable`.
+
+- **Example:** `dev-only`.
+- **Not to be confused with:** an [assumption](#assumption), which is the named thing; a claim is
+  one use of it in one decision.
+- **In the code:** `claim` in `recheck/evidence.py`; `Check` in `recheck/assumptions.py`.
+
+### Cohort
+
+How much of a decision's claims could be assessed, in the
+[evidence report](@/evidence-report.md#cohorts). A decision is in the least assessable cohort any
+of its claims falls in, so it is never counted as better assessed than its worst claim.
+
+- **Example:** one supported claim and one claim whose source could not be read: `missing_source`.
+- **Not to be confused with:** a [state](#state). A cohort says how much could be judged; a state
+  says how it came out.
+- **In the code:** `COHORTS` and `cohort` in `recheck/evidence.py`.
 
 ### Coverage
 
@@ -119,6 +152,16 @@ GitHub's action of closing an alert without fixing it, with a dismissal reason (
 - **Not to be confused with:** [auto-dismissed](#auto-dismissed) alerts, which a rule closed.
 - **In the code:** `dismissed_dependabot_alerts` and `code_scanning` in `recheck/analyse.py`.
 
+### Disposition
+
+What GitHub records was done with a finding: accepted, not applicable, deferred, automated,
+claimed remediated, untriaged or unclassified. It is not a judgement of whether it was right.
+
+- **Example:** a Dependabot alert dismissed as `tolerable_risk` is `recorded_acceptance`.
+- **Not to be confused with:** a [decision](#decision), which is the thing recheck checks, or a
+  [state](#state).
+- **In the code:** `DISPOSITIONS` and `disposition` in `recheck/evidence.py`.
+
 ### Duplicate
 
 A second open issue for the same decision, which overlapping runs can create. recheck keeps the
@@ -145,6 +188,19 @@ observed. Evidence that could not be read, or that is older than the `evidence-d
 - **Example:** each alert's dependency scope is the evidence for `dev-only`.
 - **In the code:** `Evidence` in `recheck/assumptions.py`; `read_evidence` in
   `recheck/analyse.py`.
+
+### Evidence report
+
+An optional JSON file for one run: how each decision was classified and how much could be
+assessed. It holds counts, codes and object ids, and nothing that identifies a person or reveals a
+secret.
+
+- **Example:** `assessable_ratio: 0.5` means half the decisions had enough evidence to judge every
+  claim. It does not mean half are correct.
+- **Not to be confused with:** the report a run prints, or [evidence](#evidence), the data a check
+  reads.
+- **In the code:** `build` in `recheck/evidence.py`; the `--evidence-report` option in
+  `recheck/recheck.py`.
 
 ### Exception
 

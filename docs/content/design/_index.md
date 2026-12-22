@@ -37,6 +37,7 @@ link to the decision behind what they describe.
 | 9 | [Namespaced labels, and an alias for a renamed trigger](@/design/09-namespaced-labels-and-alias.md) |
 | 10 | [Auto-dismissed alerts grouped by ecosystem and scope](@/design/10-auto-dismissed-grouping.md) |
 | 11 | [One major tag, `v1`, that moves](@/design/11-one-major-tag.md) |
+| 12 | [Evidence, claims and review are kept apart](@/design/12-evidence-claim-review-model.md) |
 
 Each page has the same parts: **Context**, **Decision**, **Alternatives considered**,
 **Consequences** and **When to revisit**.

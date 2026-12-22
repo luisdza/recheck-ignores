@@ -36,6 +36,9 @@ questions are decisions not yet made; each lists its options and what would sett
 | `elevated_exploitation_probability` cannot be cleared by deciding again. | It is based on the current EPSS score. A person who has seen the score and accepted it is still flagged on every run. |
 | Dismissing a newer advisory does not clear `new_advisory` on an older decision. | A dismissed advisory still counts as one that arrived after the decision. Only fixing it, or deciding the older one again, clears it. |
 | More than 50 search windows makes Dependabot pull requests unavailable. | Each window is a query. A history so dense that 50 windows are not enough is reported as unavailable rather than read partly. |
+| A claim that the evidence report calls `supported` is supported by what GitHub reported, not by the deployed system. | recheck reads GitHub only. A result built only from GitHub never claims assurance across an organization. |
+| The evidence report lists a decision's own objects, not every alert that matched a package. | A package-level decision is built from many alerts; its references name only the objects the decision is made from. |
+| A cut-off closing comment can turn a valid claim into `invalid_declaration`. | When comments are cut off, recheck appends a note to the reason with no sentence end, and the `assumes:` text then runs on into it. The result is conservative: the claim is never counted as supported. |
 | A package installed without a manifest or lock file is not in the SBOM. | The SBOM is what GitHub's dependency graph found. `not-installed` remains unknown for such a package. |
 
 ## Not built
@@ -44,7 +47,8 @@ questions are decisions not yet made; each lists its options and what would sett
 |---|---|
 | A trigger for known exploitation, such as the CISA Known Exploited Vulnerabilities catalogue | Not yet decided. EPSS is a forecast; a known-exploitation list is evidence. |
 | An evidence check for each shared control, such as a test that the firewall rule exists | Not yet decided. Today, the definition is an unverified attestation with an expiry. See [decision 5](@/design/05-shared-assumptions-json-with-expiry.md). |
-| Machine-readable output, such as `--json` | Not yet decided. |
+| Machine-readable output, such as `--json` | Partly built: the opt-in [evidence report](@/evidence-report.md) is a versioned JSON file. The printed report has no JSON form. |
+| Evidence about a deployment, or a check of who may accept a risk | Not built, on purpose. recheck reads only GitHub, so the evidence report says `not_assessed` for authorization. See [decision 12](@/design/12-evidence-claim-review-model.md). |
 | A fix for a private member's `@dependabot ignore` being invisible | Mitigated. See [gap 1](#gap-1-a-private-member-s-dependabot-ignore) and [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). |
 | A fix for comments pushing the reason out of view | Mitigated. See [gap 2](#gap-2-comments-push-the-reason-out-of-view) and [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). |
 
