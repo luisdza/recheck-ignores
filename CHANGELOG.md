@@ -4,6 +4,13 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
+Nothing yet.
+
+## v1.1.0 — 2026-12-22
+
+Additive: nothing about the printed report, the issues, the issue IDs or the v1 states changes. The
+new evidence report is off unless you ask for it.
+
 - Add an opt-in evidence report (`evidence-report` input, `--evidence-report PATH`): a versioned,
   minimized JSON file that classifies each decision by disposition, claim outcome and cohort, with
   denominators that keep every unknown. It holds no comment text, logins, URLs or secrets, and says
