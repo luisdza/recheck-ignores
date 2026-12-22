@@ -4,6 +4,13 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
+Nothing yet.
+
+## v1.1.1 — 2026-12-22
+
+Fixes to held-back Dependabot updates. Issue IDs, titles, inputs and the evidence report schema are
+unchanged. Some held-back issues may close, drop a package, or open, as the notes below say.
+
 - Apply a trusted `@dependabot unignore <dependency>` given on another Dependabot pull request for
   the same ecosystem, directory and target branch, once Dependabot has closed that pull request.
   Pulls now record each pull request's target branch.
