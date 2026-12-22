@@ -67,15 +67,17 @@ test that proves it. The last section asks questions that have no single right a
     </details>
 
 5. carol, a member, comments only `@dependabot ignore this major version`, and Dependabot closes the
-   pull request. Which triggers fire? Later she comments `@dependabot unignore`. What then?
+   pull request. Which triggers fire? Later she comments `@dependabot unignore *`. What then? And
+   if she had written only `@dependabot unignore`?
 
     <details><summary>Answer</summary>
 
     First, `dependabot_ignored` and `no_reason`: the command is not a reason. After the unignore,
     the pull request is not a decision at all, because it was closed by Dependabot and no ignore
-    is in force, so its issue closes. See
+    is in force, so its issue closes. A bare `@dependabot unignore` is not a documented command, so
+    it ends nothing and the issue stays open. See
     [dependabot_ignored](@/decisions-and-triggers.md#dependabot-ignored) and
-    [`test_unignoring_one_grouped_dependency_keeps_the_others_ignored`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_analyse.py).
+    [`test_a_bare_unignore_is_not_a_command_and_ends_nothing`](https://github.com/luisdza/recheck-ignores/blob/main/tests/test_analyse.py).
 
     </details>
 

@@ -179,9 +179,9 @@ Other tools already remind people about open alerts. To recheck only decisions, 
 `untriaged` input to `false`. Existing reviews remain open until a positive disposition is available.
 
 Ignores are reconciled with trusted, unconditional `@dependabot unignore` commands on other
-Dependabot pull requests for the same dependency, ecosystem, directory and target branch.
-Conditional unignores, unknown scopes and undated ignores are not reconciled: the ignore stays
-flagged.
+Dependabot pull requests for the same dependency, ecosystem, directory and target branch, once
+Dependabot has closed the pull request the command was posted on. Conditional or bare unignores,
+unknown scopes and undated ignores are not reconciled: the ignore stays flagged.
 
 ## Evidence report
 

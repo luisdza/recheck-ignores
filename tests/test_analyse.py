@@ -682,6 +682,16 @@ def test_p0_guard_precedes_local_export(monkeypatch, tmp_path):
 # Ignores reconciled across pull requests, and grouped holds limited to their ignores.
 
 
+def acted_on(p, said):
+    """Dependabot closed `p` ten minutes after a command said at `said`, as it does on unignore."""
+    p.update(
+        state="CLOSED",
+        closedAt=said.replace(":00:00Z", ":10:00Z"),
+        closedBy="dependabot",
+        closedByBot=True,
+    )
+
+
 @pytest.mark.parametrize(
     ("command", "association", "branch", "title", "created", "cleared"),
     [
@@ -763,6 +773,7 @@ def test_cross_pr_unignore_respects_identity_trust_and_order(
     other["headRefName"] = f"dependabot/{branch}/typing-extensions"
     ignored["baseRefName"] = other["baseRefName"] = "main"
     other["comments"] = [trusted("alice", command, created, association)]
+    acted_on(other, created)
     d["dependabot_prs"] = [other, ignored]
     d["sbom"] = graph([])
     found = {x.id: x for x in analyse.analyse(d)}
@@ -789,6 +800,7 @@ def test_cross_pr_unignore_does_not_remove_manual_closure_or_cross_directories()
         p["headRefName"] = "dependabot/npm/lib"
         p["baseRefName"] = "main"
     other["comments"] = [trusted("alice", "@dependabot unignore lib")]
+    acted_on(other, "2026-01-03T00:00:00Z")
     d["dependabot_prs"] = [ignored, other]
     d["sbom"] = graph([])
     decision = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-82")
@@ -813,15 +825,18 @@ def test_group_unignore_only_clears_dependencies_in_its_known_scope():
     ]
     other = pr(85, "Bump minimist from 1.0 to 1.5 in /web", "OPEN", "2026-01-03T00:00:00Z")
     other["comments"] = [trusted("alice", "@dependabot unignore *", "2026-01-04T00:00:00Z")]
-    for p in (ignored, other):
+    acted_on(other, "2026-01-04T00:00:00Z")
+    tar = pr(88, "Bump tar from 3.0 to 3.5 in /web", "OPEN", "2026-01-04T00:00:00Z")
+    for p in (ignored, other, tar):
         p["headRefName"] = "dependabot/npm/example"
         p["baseRefName"] = "main"
     d = data()
-    d["dependabot_prs"] = [ignored, other]
+    d["dependabot_prs"] = [ignored, other, tar]
     d["sbom"] = graph([])
     decision = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-84")
     assert "@dependabot ignore tar major version" in decision.reason
-    other["comments"].append(trusted("alice", "@dependabot unignore tar", "2026-01-05T00:00:00Z"))
+    tar["comments"] = [trusted("alice", "@dependabot unignore tar", "2026-01-05T00:00:00Z")]
+    acted_on(tar, "2026-01-05T00:00:00Z")
     assert "dependabot-pr-84" not in {x.id for x in analyse.analyse(d)}
     ignored["title"] = "Bump the dependencies group across 1 directory with 2 updates"
     assert "dependabot-pr-84" in {x.id for x in analyse.analyse(d)}
@@ -840,6 +855,7 @@ def test_cross_pr_unignore_requires_known_branch_and_ignore_timestamp():
     ignored["comments"] = [trusted("alice", "@dependabot ignore this major version")]
     other = pr(87, "Bump lib from 1.0 to 1.5", "OPEN", "2026-01-02T00:00:00Z")
     other["comments"] = [trusted("alice", "@dependabot unignore lib", "2026-01-04T00:00:00Z")]
+    acted_on(other, "2026-01-04T00:00:00Z")
     for p in (ignored, other):
         p["headRefName"] = "dependabot/npm/lib"
     d = data()
@@ -1000,3 +1016,75 @@ def test_preserved_ignore_is_still_suppressed_by_a_covering_merge_or_installatio
         )
     )
     assert "dependabot-pr-60" not in flagged(d)
+
+
+def held_lib_ignore(number=60):
+    p = pr(
+        number,
+        "Bump lib from 1.0.0 to 3.0.0",
+        "CLOSED",
+        "2026-01-01T00:00:00Z",
+        "2026-01-02T00:00:00Z",
+        "dependabot",
+        bot=True,
+        comments=[
+            trusted("alice", "@dependabot ignore this major version", "2026-01-02T00:00:00Z")
+        ],
+    )
+    p["headRefName"], p["baseRefName"] = "dependabot/npm_and_yarn/lib", "main"
+    return p
+
+
+@pytest.mark.parametrize("association", ["OWNER", "MEMBER"])
+def test_an_unignore_dependabot_did_not_act_on_ends_nothing(association):
+    # GitHub documents that an unignore closes the pull request it is posted on. This one is
+    # still open, so nothing shows Dependabot obeyed it, whoever wrote it.
+    held = held_lib_ignore()
+    other = pr(61, "Bump lib from 1.0.0 to 1.5.0", "OPEN", "2026-02-01T00:00:00Z")
+    other["headRefName"], other["baseRefName"] = "dependabot/npm_and_yarn/lib", "main"
+    other["comments"] = [
+        trusted("mallory", "@dependabot unignore lib", "2026-02-02T00:00:00Z", association)
+    ]
+    d = data()
+    d["dependabot_prs"] = [held, other]
+    d["sbom"] = graph([])
+    assert "dependabot_ignored" in flagged(d)["dependabot-pr-60"]
+    acted_on(other, "2026-02-02T00:00:00Z")
+    assert "dependabot-pr-60" not in flagged(d)
+
+
+def test_an_earlier_hold_is_kept_only_for_the_package_its_ignore_names():
+    # carol closed a group and ignored tar; she later closed a lower minimist update. The group's
+    # tar ignore says nothing about minimist, so minimist is held once, by the later closure.
+    group = grouped_pr(
+        40, "CLOSED", "2026-01-01T00:00:00Z", GROUP_BODY, "2026-01-02T00:00:00Z", "carol"
+    )
+    group["comments"] = [
+        trusted("carol", "@dependabot ignore tar major version", "2026-01-02T00:00:00Z")
+    ]
+    later = pr(
+        41,
+        "Bump minimist from 1.0.0 to 1.5.0",
+        "CLOSED",
+        "2026-03-01T00:00:00Z",
+        "2026-03-02T00:00:00Z",
+        "carol",
+    )
+    d = data()
+    d["dependabot_prs"] = [group, later]
+    d["sbom"] = graph([])
+    found = {x.id: x for x in analyse.analyse(d)}
+    assert "minimist" not in found["dependabot-pr-40"].subject
+    assert "tar held at 3.0.0, not 4.0.0" in found["dependabot-pr-40"].subject
+    assert "minimist held at 1.0.0, not 1.5.0" in found["dependabot-pr-41"].subject
+
+
+def test_a_bare_unignore_is_not_a_command_and_ends_nothing():
+    held = held_lib_ignore(70)
+    held["comments"].append(trusted("alice", "@dependabot unignore", "2026-01-03T00:00:00Z"))
+    d = data()
+    d["dependabot_prs"] = [held]
+    d["sbom"] = graph([])
+    assert "dependabot_ignored" in flagged(d)["dependabot-pr-70"]
+    held["comments"].append(trusted("alice", "@dependabot unignore *", "2026-01-04T00:00:00Z"))
+    assert "dependabot-pr-70" not in flagged(d)

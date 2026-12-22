@@ -484,6 +484,13 @@ def _acted_on(comment: Json, pr: Json) -> bool:
     Timing is evidence of a possible held-back update, even if the token sees the author
     as CONTRIBUTOR. It does not establish the author's permissions or trust their rationale.
     """
+    return _closed_by_dependabot_soon_after(comment, pr) and any(
+        _closes_it(line) for line in (comment.get("body") or "").splitlines()
+    )
+
+
+def _closed_by_dependabot_soon_after(comment: Json, pr: Json) -> bool:
+    """Whether Dependabot closed the PR, unmerged, within DEPENDABOT_ACTS_WITHIN of the comment."""
     closed, said = ts(pr.get("closedAt")), ts(comment.get("createdAt"))
     return (
         not _is_bot_comment(comment)
@@ -494,7 +501,6 @@ def _acted_on(comment: Json, pr: Json) -> bool:
         and closed is not None
         and said is not None
         and timedelta(0) <= closed - said <= DEPENDABOT_ACTS_WITHIN
-        and any(_closes_it(line) for line in (comment.get("body") or "").splitlines())
     )
 
 
@@ -505,7 +511,7 @@ def _sorted_comments(pr: Json) -> list[Json]:
 
 def _unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json) -> None:
     """Apply `@dependabot unignore <target>` to the ignores still in force."""
-    if target in {"", "*"}:
+    if target == "*":
         ignores.clear()
         return
     ignores.pop(target, None)
@@ -520,13 +526,14 @@ def _unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json) -> No
 
 
 def _unignore_target(line: str, ecosystem: str) -> str | None:
-    """The target of an unconditional `@dependabot unignore`, or None.
+    """The target of an unconditional `@dependabot unignore <dependency>` or `unignore *`, or None.
 
     A conditional unignore (`@dependabot unignore tar 4.x`) lifts only part of an ignore, which
-    recheck cannot tell apart, so it is not applied: the ignore stays, and stays visible.
+    recheck cannot tell apart, so it is not applied: the ignore stays, and stays visible. A bare
+    `@dependabot unignore` is not a documented command, so it is not applied either.
     """
     m = DEPENDABOT_UNIGNORE.match(line)
-    if m and not line[m.end() :].strip():
+    if m and m.group(1) and not line[m.end() :].strip():
         return norm_pkg(ecosystem, m.group(1))
     return None
 
@@ -612,7 +619,12 @@ def _update_scope(pr: Json) -> tuple[str, str, str] | None:
 
 
 def _cross_pr_unignores(prs: list[Json]) -> dict[int, list[tuple[Json, str]]]:
-    """Trusted, unconditional unignores given on other PRs in the same known scope."""
+    """Trusted, unconditional unignores given on other PRs in the same known scope.
+
+    GitHub documents that each unignore closes the pull request it is posted on. An unignore
+    counts only if Dependabot closed that pull request soon after it: otherwise nothing shows that
+    Dependabot obeyed it, and applying it would hide an ignore that may still be in force.
+    """
     events: defaultdict[tuple[str, str, str, str], list[tuple[Json, Json, str]]] = defaultdict(list)
     names_by_pr: dict[int, tuple[tuple[str, str, str], set[str]]] = {}
     for pr in prs:
@@ -621,14 +633,13 @@ def _cross_pr_unignores(prs: list[Json]) -> dict[int, list[tuple[Json, str]]]:
         names = {norm_pkg(scope[0], name) for name, _, _ in pr_updates(pr)[0]}
         names_by_pr[pr["number"]] = (scope, names)
         for c in _sorted_comments(pr):
-            if not c.get("createdAt") or not _is_trusted_human(c, pr):
+            if not _is_trusted_human(c, pr) or not _closed_by_dependabot_soon_after(c, pr):
                 continue
             for line in (c.get("body") or "").splitlines():
                 target = _unignore_target(line, scope[0])
                 if target is None:
                     continue
-                # A bare unignore names nothing, so it is not applied across pull requests.
-                for name in names if target == "*" else {target} if target else set():
+                for name in names if target == "*" else {target}:
                     events[(scope[0], scope[1], scope[2], name)].append((pr, c, name))
     return {
         number: [
@@ -1038,14 +1049,17 @@ def _selected_holds(
     held: list[tuple[Json, str, str, str]],
     directives: dict[int, tuple[dict[str, tuple[Json, str]], Json | None]],
 ) -> list[tuple[Json, str, str, str]]:
-    """The latest hold, plus each earlier ignore at a version no selected hold reaches.
+    """The latest hold, plus each earlier ignore of this package at a version no hold reaches.
 
-    A later closure at a lower version does not lift an ignore of a higher one, so both stay.
+    A later closure at a lower version does not lift an ignore of a higher one, so both stay. Only
+    an ignore of this package counts: `ignore this`, or `ignore <dependency>` naming it.
     """
     selected = [held[-1]]
     for item in reversed(held[:-1]):
-        ignores, _ = directives.get(item[0]["number"]) or _dependabot_directives(item[0])
-        if ignores and not any(_at_or_past(other[3], item[3]) for other in selected):
+        p, name = item[0], item[1]
+        ignores, _ = directives.get(p["number"]) or _dependabot_directives(p)
+        covers = {"this", norm_pkg(pr_ecosystem(p), name)} & set(ignores)
+        if covers and not any(_at_or_past(other[3], item[3]) for other in selected):
             selected.append(item)
     return selected
 

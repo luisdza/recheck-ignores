@@ -5,12 +5,14 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 ## Unreleased
 
 - Apply a trusted `@dependabot unignore <dependency>` given on another Dependabot pull request for
-  the same ecosystem, directory and target branch. Pulls now record each pull request's target
-  branch.
+  the same ecosystem, directory and target branch, once Dependabot has closed that pull request.
+  Pulls now record each pull request's target branch.
 - A grouped pull request closed by Dependabot after `@dependabot ignore <dependency>` holds back
   only the dependencies still ignored, and its reason names only those ignores.
-- An earlier ignore is no longer hidden when a later pull request at a lower version is closed.
-- A conditional unignore, such as `unignore tar 4.x`, no longer ends the whole ignore.
+- An earlier ignore of a package is no longer hidden when a later pull request for it at a lower
+  version is closed.
+- A conditional unignore, such as `unignore tar 4.x`, no longer ends the whole ignore, and a bare
+  `@dependabot unignore`, which GitHub does not document, no longer ends every ignore.
 
 ## v1.1.0 — 2026-12-22
 
