@@ -4,6 +4,10 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
+Nothing yet.
+
+## v1.2.0 — 2026-12-22
+
 Fixes and one new trigger for held-back Dependabot updates. Issue IDs, inputs and the evidence report
 schema are unchanged. Some issues may open, and some held-back decisions may change their reason or
 assumptions, as the notes below say.
