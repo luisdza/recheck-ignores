@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-The latest `v1` release receives security fixes. Users who pin a specific version or commit
-should update to the latest patched release when a security fix is published.
+The latest release receives security fixes. Each release is a version tag, such as `v1.2.0`,
+that never moves, so update to the latest release when a security fix is published. Dependabot's
+`github-actions` updates propose each new release as a pull request.
 
 ## Reporting a vulnerability
 

@@ -5,7 +5,8 @@ rules:
     disable: true
 
   # examples/security-recheck.yml is copied into other repositories, and a commit hash there
-  # would go stale with each release. It names the v1 tag and says how to pin a commit.
+  # would go stale with each release. It names a version tag, which never moves, and says how
+  # to have Dependabot propose each new one.
   # Every other action must still be pinned to a commit.
   unpinned-uses:
     config:

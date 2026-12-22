@@ -326,7 +326,7 @@ organization's own use only: the file is not meant to be published.
 - `schema_version` changes when a field is renamed, removed or given a new meaning. New fields are
   added without changing it, so a reader should ignore a field it does not know.
 - `generated_by.engine_version` is the version of the command-line tool, `recheck.py`. It is not the
-  release tag. The tag, such as `v1`, is the action's release, and moves with each release.
+  release tag. The tag, such as `v1.2.0`, is the action's release, and never moves.
 - `generated_by.action_ref` is the tag or commit the caller used when the action ran, and `null`
   when run from the command line.
 - `policy.digest` is a hash of the settings and the repository's assumption definitions. Two

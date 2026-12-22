@@ -73,7 +73,8 @@ recheck does imperfectly.
 | What you see | Cause | Fix |
 |---|---|---|
 | `gh actions-lock` says `✓ All N workflows valid`, but the old behaviour continues | Without `--relock`, it only checks that each action has an entry. It does not move a pin when a tag moves. | Run `gh actions-lock --relock .github/workflows/security-recheck.yml`, and merge the change. |
-| A fix listed in the changelog is not in the run | The caller pins a commit, or `v1` has not moved to that release yet. | Compare the commit in `actions.lock`, or in the workflow, with the commit the [changelog](https://github.com/luisdza/recheck-ignores/blob/main/CHANGELOG.md) gives for the release. |
+| A fix listed in the changelog is not in the run | The caller pins an earlier version or commit. | Compare the version in the workflow's `uses:` line, and the commit in `actions.lock`, with the release the [changelog](https://github.com/luisdza/recheck-ignores/blob/main/CHANGELOG.md) lists the fix under. Merge Dependabot's pull request for it, or change the version yourself. |
+| A workflow that pins the action to `v1` fails with "unable to resolve action" | The moving `v1` tag was removed after v1.2.0. | Change the `uses:` line to the newest version, such as `@v1.2.0`, and relock if you use `actions.lock`. See [decision 13](@/design/13-exact-version-tags.md). |
 
 ## Check your understanding
 

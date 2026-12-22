@@ -229,8 +229,12 @@ Copy [`examples/security-recheck.yml`](examples/security-recheck.yml) to `.githu
 repository to check. It runs daily and on demand, and its one step is:
 
 ```yaml
-- uses: luisdza/recheck-ignores@v1
+- uses: luisdza/recheck-ignores@v1.2.0
 ```
+
+Each release is a new version tag; none ever moves. To get each one as a pull request, add
+Dependabot's `github-actions` updates, as in
+[the guide](https://luisdza.github.io/recheck-ignores/guides/#pin-the-action-and-keep-it-current).
 
 Keep the example's `permissions:` block: without it the run's token cannot read the alerts or write
 the issues. The action needs no checkout and no setup: GitHub-hosted runners already have Python and `gh`.
@@ -278,7 +282,7 @@ SBOM collection uses GitHub’s asynchronous report API with Contents read permi
 
 ## Releasing
 
-Each release gets a permanent semantic version tag, such as `v1.0.0`. The compatible `v1` tag moves to the latest stable release. After CI passes on the merged commit, prepare release notes in [CHANGELOG.md](CHANGELOG.md) and publish the versioned GitHub release. Move `v1` only after verifying the release. Callers may pin the exact version or commit for reproducibility. See [the release guide](https://luisdza.github.io/recheck-ignores/guides/#release-a-new-version).
+Each release gets a permanent semantic version tag, such as `v1.2.0`, and no tag ever moves. After CI passes on the merged commit, run the integration fixture on it, update [CHANGELOG.md](CHANGELOG.md) and every version the README, guides and examples name, then tag and publish the release. The docs check fails until every version named is the newest release. See [the release guide](https://luisdza.github.io/recheck-ignores/guides/#release-a-new-version) and [decision 13](https://luisdza.github.io/recheck-ignores/design/13-exact-version-tags/).
 
 `.github/workflows/action.yml` runs the action against this repository on every push, report only,
 so a broken `action.yml` fails here first.

@@ -20,6 +20,6 @@ jobs:
       vulnerability-alerts: read # Dependabot alerts
       security-events: read      # code scanning alerts
     steps:
-      - uses: luisdza/recheck-ignores@v1
+      - uses: luisdza/recheck-ignores@v1.2.0
         with:
           open-issues: "false"

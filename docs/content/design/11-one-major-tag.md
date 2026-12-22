@@ -1,7 +1,11 @@
 +++
-title = "11. One major tag, v1, that moves"
+title = "11. One major tag, v1, that moves (superseded)"
 weight = 11
 +++
+
+**Superseded** on 2026-12-22 by
+[decision 13: exact version tags, and no tag that moves](@/design/13-exact-version-tags.md). This
+page records the decision as it was.
 
 ## On this page
 
@@ -59,4 +63,6 @@ fixes without changing their workflow. A permanent release tag lets callers sele
 
 ## Related pages
 
+- [Decision 13: exact version tags, and no tag that moves](@/design/13-exact-version-tags.md),
+  which replaced this one.
 - [Decision 9: namespaced labels and an alias](@/design/09-namespaced-labels-and-alias.md).
