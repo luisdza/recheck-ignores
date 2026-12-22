@@ -28,13 +28,13 @@ the end names the test that proves each behaviour, and lists what no test covers
 
 ## The tests
 
-There are 151 test functions in five files. pytest counts 244 tests, because some functions run
+There are 161 test functions in five files. pytest counts 265 tests, because some functions run
 once for each of several inputs. Each function's name states the behaviour it proves, such as
 `test_a_90_day_exception_is_invalidated_on_day_two`.
 
 | File | Tests | What it covers |
 |---|---|---|
-| `tests/test_analyse.py` | 48 | Finding decisions, the triggers, held-back updates, the report, and the publication guard |
+| `tests/test_analyse.py` | 58 | Finding decisions, the triggers, held-back updates, the report, and the publication guard |
 | `tests/test_assumptions.py` | 28 | Named assumptions, shared assumptions, evidence that is missing or old, and states |
 | `tests/test_evidence.py` | 28 | The evidence report: dispositions, claim outcomes, cohorts, coverage counts, privacy and the command line |
 | `tests/test_issues.py` | 33 | Opening, editing, commenting on and closing issues; history; labels; sanitising text |
@@ -55,7 +55,7 @@ Each command below runs from the top folder of the repository, and matches a ste
 
 1. Install the tests' and linters' pinned versions: `pip install -r requirements-lint.txt`.
    Expected result: pytest, ruff, mypy, actionlint, shellcheck and zizmor are installed.
-2. Run the tests: `pytest -q`. Expected result: `244 passed`.
+2. Run the tests: `pytest -q`. Expected result: `265 passed`.
 3. Run ruff: `ruff check . && ruff format --check .`. Expected result: `All checks passed!`, and
    every file already formatted.
 4. Run mypy: `mypy`. Expected result: `Success: no issues found`.
@@ -181,6 +181,9 @@ renaming each trigger in a copy of the code and running the tests: a test failed
 | A hold ends only on proof | `test_a_lower_unparseable_version_merged_later_does_not_end_the_hold`, `test_a_later_merged_commit_sha_does_not_end_the_hold_unless_proven` |
 | The closer's reason counts when their membership is private | `test_the_closers_reason_counts_when_their_org_membership_is_private` |
 | A reason never comes from an untrusted commenter | `test_a_deleted_closers_reason_is_never_taken_from_an_untrusted_commenter` |
+| An unignore on another pull request ends an ignore, within a known scope | `test_cross_pr_unignore_respects_identity_trust_and_order`, `test_cross_pr_unignore_requires_known_branch_and_ignore_timestamp`, `test_cross_pr_unignore_does_not_remove_manual_closure_or_cross_directories`, `test_group_unignore_only_clears_dependencies_in_its_known_scope` |
+| A grouped pull request closed by Dependabot holds only what is still ignored | `test_bot_closed_group_only_holds_actively_ignored_packages`, `test_group_retains_all_active_targets_and_uses_a_remaining_targets_command`, `test_group_closure_or_ignore_this_holds_every_package`, `test_group_ignore_targets_use_ecosystem_normalization` |
+| An earlier ignore outlives a later, lower closure | `test_later_closure_only_supersedes_an_ignore_when_it_covers_the_target`, `test_preserved_ignore_is_still_suppressed_by_a_covering_merge_or_installation` |
 | Untriaged alerts can be left out | `test_untriaged_alerts_can_be_left_out` |
 | A source that could not be read is skipped | `test_an_unavailable_source_is_skipped` |
 | Settings out of range are rejected | `test_invalid_policy_values_are_rejected` |

@@ -178,6 +178,11 @@ Two different things can need a look, and recheck keeps them apart in the report
 Other tools already remind people about open alerts. To recheck only decisions, set the
 `untriaged` input to `false`. Existing reviews remain open until a positive disposition is available.
 
+Ignores are reconciled with trusted, unconditional `@dependabot unignore` commands on other
+Dependabot pull requests for the same dependency, ecosystem, directory and target branch.
+Conditional unignores, unknown scopes and undated ignores are not reconciled: the ignore stays
+flagged.
+
 ## Evidence report
 
 Set the `evidence-report` input to a file path, or pass `--evidence-report PATH` on the command

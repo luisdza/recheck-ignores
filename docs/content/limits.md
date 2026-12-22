@@ -29,6 +29,7 @@ questions are decisions not yet made; each lists its options and what would sett
 | Limit | Why it exists |
 |---|---|
 | The initial query reads 20 comments and reviews, with full follow-up reads for up to 50 closed, unmerged PRs. | Remaining incomplete histories are marked and do not establish `no_reason`. |
+| An unignore on another pull request is applied only within a known scope: same ecosystem, directory and target branch, with a dated ignore. | Without those, recheck cannot be sure the unignore covers the same ignore, so the ignore stays flagged. A conditional unignore, such as `unignore tar 4.x`, is not applied at all. |
 | Auto-dismissed alerts are grouped by ecosystem and scope, not by rule. | GitHub's API does not say which rule dismissed an alert. See [decision 10](@/design/10-auto-dismissed-grouping.md). |
 | `dev-only` on a held-back update without alerts relies on Dependabot's title prefix, `(deps-dev)` or `(deps)`. | GitHub's pull request data has no dependency scope. |
 | `evidence_stale` rarely fires in a live run. | GitHub generates the SBOM when asked, and the other sources are pulled moments before the check. |

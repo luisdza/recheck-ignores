@@ -168,7 +168,20 @@ The same information as a list:
   this, and the one exception for the person who closed the pull request.
 - **Directives:** `@dependabot ignore` is tracked for each target, so `@dependabot unignore lodash`
   ends only the ignore on lodash. `@dependabot unignore` alone, or with `*`, ends them all.
-  `@dependabot reopen` cancels an earlier `@dependabot close`.
+  `@dependabot reopen` cancels an earlier `@dependabot close`. An unignore with a condition, such
+  as `@dependabot unignore lodash 4.x`, ends only part of an ignore, which recheck cannot tell
+  apart, so it ends nothing: the ignore stays, and stays visible.
+- **Unignores on other pull requests:** Dependabot keeps one ignore list per dependency, so
+  `@dependabot unignore lodash` on any pull request ends an ignore given on another. recheck applies
+  it when both pull requests have the same ecosystem, directory and target branch, and the
+  unignore came after the ignore. A grouped pull request with no directory in its title, a pull
+  request without a target branch, or an ignore with no time is not matched.
+- **Grouped pull requests closed by Dependabot** after `@dependabot ignore <dependency>` hold back
+  only the dependencies still ignored. A person closing the group, `@dependabot close`, or
+  `@dependabot ignore this` holds back every dependency in it.
+- **An earlier ignore outlives a later, lower closure.** If `@dependabot ignore this major version`
+  held back 3.0.0, and a later pull request for 2.0.0 is closed, both are held back: the closure
+  at 2.0.0 does not reach 3.0.0.
 - **Packages are matched by ecosystem, directory and name,** so `lodash` in `/` and `lodash` in
   `/web` are different packages.
 - **Grouped pull requests** update several packages. recheck reads each package from the
@@ -245,8 +258,9 @@ sample data in `tests/sample.py`.
   `@dependabot unignore` ended it. Dependabot then proposes no newer pull request, so
   `newer_version` can never fire for this package.
 - **Example:** `Dependabot was told to ignore future updates (@dependabot ignore this major version)`
-- **To clear it:** comment `@dependabot unignore` on the pull request. The trigger stays while the
-  ignore is in force, by design.
+- **To clear it:** comment `@dependabot unignore` on the pull request, or
+  `@dependabot unignore <dependency>` on any later pull request for that dependency in the same
+  directory and branch. The trigger stays while the ignore is in force, by design.
 - **In the code:** `held_back_decision` in `recheck/analyse.py`.
 
 ### group_details_unavailable

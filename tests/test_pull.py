@@ -17,6 +17,7 @@ def node(number, state, actor=None):
         "title": f"Bump a from 1.0.0 to 1.{number}.0",
         "state": state,
         "body": "Updates `a` from 1.0.0 to 1.1.0",
+        "baseRefName": "main",
         "url": f"https://example.invalid/pull/{number}",
         "createdAt": "2026-01-01T00:00:00Z",
         "closedAt": None,
@@ -56,6 +57,7 @@ def test_pages_become_one_sorted_list_with_who_closed_each():
     assert prs[1]["closedBy"] is None
     assert prs[0]["comments"][0]["author"] is None
     assert prs[0]["body"] == "Updates `a` from 1.0.0 to 1.1.0"
+    assert prs[0]["baseRefName"] == "main"
 
 
 def test_private_source_cannot_be_sent_to_public_issue_repo(monkeypatch):
