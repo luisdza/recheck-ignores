@@ -53,7 +53,7 @@ query($q: String!, $endCursor: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number title body state url headRefName createdAt closedAt mergedAt
+        number title body state url headRefName baseRefName createdAt closedAt mergedAt
         timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
           nodes { ... on ClosedEvent { actor { __typename login } } }
         }
@@ -189,6 +189,7 @@ def prs_from_pages(pages: list[Json]) -> list[Json]:
                     "state": n["state"],
                     "url": n["url"],
                     "headRefName": n.get("headRefName"),
+                    "baseRefName": n.get("baseRefName"),
                     "createdAt": n["createdAt"],
                     "closedAt": n["closedAt"],
                     "mergedAt": n["mergedAt"],

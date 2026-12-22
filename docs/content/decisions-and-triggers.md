@@ -167,8 +167,26 @@ The same information as a list:
   association as `OWNER`, `MEMBER` or `COLLABORATOR`. The [security model](@/security.md) explains
   this, and the one exception for the person who closed the pull request.
 - **Directives:** `@dependabot ignore` is tracked for each target, so `@dependabot unignore lodash`
-  ends only the ignore on lodash. `@dependabot unignore` alone, or with `*`, ends them all.
-  `@dependabot reopen` cancels an earlier `@dependabot close`.
+  ends only the ignore on lodash. `@dependabot unignore *` ends them all.
+  `@dependabot reopen` cancels an earlier `@dependabot close`. Two forms end nothing, so the
+  ignore stays and stays visible: an unignore with a condition, such as
+  `@dependabot unignore lodash 4.x`, which lifts only part of an ignore that recheck cannot tell
+  apart; and a bare `@dependabot unignore`, which GitHub does not document as a command.
+- **Unignores on other pull requests:** GitHub documents that an unignore "clears all `ignore`
+  conditions stored for the dependency". It does not document whether that reaches an ignore given
+  on a different pull request; recheck assumes it does, and so applies it only with evidence that
+  Dependabot obeyed it. GitHub documents that an unignore closes the pull request it is posted on,
+  so recheck counts one only when Dependabot closed that pull request within an hour of it. Both
+  pull requests must also have the same ecosystem, directory and target branch, the comment must
+  be trusted, and the unignore must come after the ignore. A grouped pull request with no directory
+  in its title, a pull request without a target branch, or an ignore with no time is not matched.
+- **Grouped pull requests closed by Dependabot** after `@dependabot ignore <dependency>` hold back
+  only the dependencies still ignored. A person closing the group, `@dependabot close`, or
+  `@dependabot ignore this` holds back every dependency in it.
+- **An earlier ignore outlives a later, lower closure.** If `@dependabot ignore this major version`
+  held back 3.0.0, and a later pull request for 2.0.0 is closed, both are held back: the closure
+  at 2.0.0 does not reach 3.0.0. Only an ignore of that package counts: a grouped pull request's
+  `@dependabot ignore tar` keeps tar held, not the other packages in the group.
 - **Packages are matched by ecosystem, directory and name,** so `lodash` in `/` and `lodash` in
   `/web` are different packages.
 - **Grouped pull requests** update several packages. recheck reads each package from the
@@ -245,8 +263,10 @@ sample data in `tests/sample.py`.
   `@dependabot unignore` ended it. Dependabot then proposes no newer pull request, so
   `newer_version` can never fire for this package.
 - **Example:** `Dependabot was told to ignore future updates (@dependabot ignore this major version)`
-- **To clear it:** comment `@dependabot unignore` on the pull request. The trigger stays while the
-  ignore is in force, by design.
+- **To clear it:** comment `@dependabot unignore <dependency>`, or `@dependabot unignore *`. On a
+  later grouped pull request in the same directory and branch, it counts once Dependabot closes
+  that pull request, as GitHub documents it does. The trigger stays while the ignore is in force,
+  by design.
 - **In the code:** `held_back_decision` in `recheck/analyse.py`.
 
 ### group_details_unavailable

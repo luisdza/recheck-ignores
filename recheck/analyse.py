@@ -484,6 +484,13 @@ def _acted_on(comment: Json, pr: Json) -> bool:
     Timing is evidence of a possible held-back update, even if the token sees the author
     as CONTRIBUTOR. It does not establish the author's permissions or trust their rationale.
     """
+    return _closed_by_dependabot_soon_after(comment, pr) and any(
+        _closes_it(line) for line in (comment.get("body") or "").splitlines()
+    )
+
+
+def _closed_by_dependabot_soon_after(comment: Json, pr: Json) -> bool:
+    """Whether Dependabot closed the PR, unmerged, within DEPENDABOT_ACTS_WITHIN of the comment."""
     closed, said = ts(pr.get("closedAt")), ts(comment.get("createdAt"))
     return (
         not _is_bot_comment(comment)
@@ -494,7 +501,6 @@ def _acted_on(comment: Json, pr: Json) -> bool:
         and closed is not None
         and said is not None
         and timedelta(0) <= closed - said <= DEPENDABOT_ACTS_WITHIN
-        and any(_closes_it(line) for line in (comment.get("body") or "").splitlines())
     )
 
 
@@ -505,14 +511,40 @@ def _sorted_comments(pr: Json) -> list[Json]:
 
 def _unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json) -> None:
     """Apply `@dependabot unignore <target>` to the ignores still in force."""
-    if target in {"", "*"}:
+    if target == "*":
         ignores.clear()
         return
     ignores.pop(target, None)
     # In a single-update PR, its own package is the one `this` ignored.
     title = pr.get("title") or ""
-    if (m := BUMP.search(title)) and not GROUP.search(title) and target == m.group(1).lower():
+    if (
+        (m := BUMP.search(title))
+        and not GROUP.search(title)
+        and target == norm_pkg(pr_ecosystem(pr), m.group(1))
+    ):
         ignores.pop("this", None)
+
+
+def _unignore_target(line: str, ecosystem: str) -> str | None:
+    """The target of an unconditional `@dependabot unignore <dependency>` or `unignore *`, or None.
+
+    A conditional unignore (`@dependabot unignore tar 4.x`) lifts only part of an ignore, which
+    recheck cannot tell apart, so it is not applied: the ignore stays, and stays visible. A bare
+    `@dependabot unignore` is not a documented command, so it is not applied either.
+    """
+    m = DEPENDABOT_UNIGNORE.match(line)
+    if m and m.group(1) and not line[m.end() :].strip():
+        return norm_pkg(ecosystem, m.group(1))
+    return None
+
+
+def _cross_unignore(ignores: dict[str, tuple[Json, str]], target: str, pr: Json) -> None:
+    """Apply an unignore from another pull request, only to ignores with a known time."""
+    dated = {key: value for key, value in ignores.items() if value[0].get("createdAt")}
+    _unignore(dated, target, pr)
+    for key in list(ignores):
+        if ignores[key][0].get("createdAt") and key not in dated:
+            del ignores[key]
 
 
 def _directive_lines(comment: Json, pr: Json) -> list[str]:
@@ -525,32 +557,99 @@ def _directive_lines(comment: Json, pr: Json) -> list[str]:
     return []
 
 
-def dependabot_directive(pr: Json) -> tuple[Json | None, str | None, Json | None]:
-    """Return (active_ignore_comment, ignore_line, close_comment) from trusted human comments.
+def _dependabot_directives(
+    pr: Json, external_unignores: list[tuple[Json, str]] | None = None
+) -> tuple[dict[str, tuple[Json, str]], Json | None]:
+    """Return the ignores still in force, by target, and the close command.
 
     Ignores are tracked per target (`this`, or a dependency named in a grouped PR), so an
     `@dependabot unignore` of one dependency leaves the others ignored. An ignore or close
-    command that Dependabot acted on counts whoever gave it: see _acted_on.
+    command that Dependabot acted on counts whoever gave it: see _acted_on. Unignores given on
+    other pull requests for the same dependency and scope apply in time order.
     """
     ignores: dict[str, tuple[Json, str]] = {}
     close_cmd: Json | None = None
-    for c in _sorted_comments(pr):
+    eco = pr_ecosystem(pr)
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    events: list[tuple[Json, str | None]] = [(c, None) for c in _sorted_comments(pr)]
+    events.extend((c, target) for c, target in external_unignores or [])
+    events.sort(key=lambda e: (ts(e[0].get("createdAt")) or oldest, e[1] is None))
+    for c, external_target in events:
+        if external_target is not None:
+            _cross_unignore(ignores, external_target, pr)
+            continue
         for line in _directive_lines(c, pr):
             if m := DEPENDABOT_IGNORE.match(line):
-                target = m.group(1).lower()
+                target = "this" if m.group(1).lower() == "this" else norm_pkg(eco, m.group(1))
                 ignores.pop(target, None)  # re-insert so the latest ignore is last
                 ignores[target] = (c, line.strip()[:120])
-            elif m := DEPENDABOT_UNIGNORE.match(line):
-                _unignore(ignores, m.group(1).lower(), pr)
+            elif (unignore := _unignore_target(line, eco)) is not None:
+                _unignore(ignores, unignore, pr)
             elif DEPENDABOT_CLOSE.match(line):
                 close_cmd = c
             elif (m := DEPENDABOT_COMMAND.match(line)) and m.group(1).lower() == "reopen":
                 close_cmd = None
                 ignores.pop("this", None)
+    return ignores, close_cmd
+
+
+def dependabot_directive(pr: Json) -> tuple[Json | None, str | None, Json | None]:
+    """Return (active_ignore_comment, ignore_line, close_comment): see _dependabot_directives."""
+    ignores, close_cmd = _dependabot_directives(pr)
     if not ignores:
         return None, None, close_cmd
     active_ignore, ignore_line = next(reversed(ignores.values()))
     return active_ignore, ignore_line, close_cmd
+
+
+def _update_scope(pr: Json) -> tuple[str, str, str] | None:
+    """(ecosystem, directory, target branch) of a pull request, or None when not known.
+
+    A grouped update with no directory in its title or first line has no known scope.
+    """
+    eco, branch = pr_ecosystem(pr), pr.get("baseRefName")
+    if not eco or not branch:
+        return None
+    first_line = (pr.get("body") or "").split("\n", 1)[0]
+    if GROUP.search(pr["title"]) and not (
+        GROUP_DIR.search(pr["title"]) or GROUP_DIR.search(first_line)
+    ):
+        return None
+    return eco, pr_directory(pr), str(branch)
+
+
+def _cross_pr_unignores(prs: list[Json]) -> dict[int, list[tuple[Json, str]]]:
+    """Trusted, unconditional unignores given on other PRs in the same known scope.
+
+    GitHub documents that each unignore closes the pull request it is posted on. An unignore
+    counts only if Dependabot closed that pull request soon after it: otherwise nothing shows that
+    Dependabot obeyed it, and applying it would hide an ignore that may still be in force.
+    """
+    events: defaultdict[tuple[str, str, str, str], list[tuple[Json, Json, str]]] = defaultdict(list)
+    names_by_pr: dict[int, tuple[tuple[str, str, str], set[str]]] = {}
+    for pr in prs:
+        if not (scope := _update_scope(pr)):
+            continue
+        names = {norm_pkg(scope[0], name) for name, _, _ in pr_updates(pr)[0]}
+        names_by_pr[pr["number"]] = (scope, names)
+        for c in _sorted_comments(pr):
+            if not _is_trusted_human(c, pr) or not _closed_by_dependabot_soon_after(c, pr):
+                continue
+            for line in (c.get("body") or "").splitlines():
+                target = _unignore_target(line, scope[0])
+                if target is None:
+                    continue
+                for name in names if target == "*" else {target}:
+                    events[(scope[0], scope[1], scope[2], name)].append((pr, c, name))
+    return {
+        number: [
+            (comment, name)
+            for name in names
+            for source, comment, name in events.get((scope[0], scope[1], scope[2], name), [])
+            if source["number"] != number
+        ]
+        for number, (scope, names) in names_by_pr.items()
+    }
 
 
 def closed_by_person(pr: Json) -> bool:
@@ -558,14 +657,16 @@ def closed_by_person(pr: Json) -> bool:
     return pr.get("state") == "CLOSED" and not pr.get("mergedAt") and not pr.get("closedByBot")
 
 
-def is_held_back_pr(pr: Json) -> bool:
+def is_held_back_pr(
+    pr: Json, directive: tuple[dict[str, tuple[Json, str]], Json | None] | None = None
+) -> bool:
     """Whether a closed unmerged Dependabot PR represents a human decision to hold back."""
     if pr.get("state") != "CLOSED" or pr.get("mergedAt"):
         return False
     if closed_by_person(pr):
         return True
-    active_ignore, _, close_cmd = dependabot_directive(pr)
-    return active_ignore is not None or close_cmd is not None
+    ignores, close_cmd = directive if directive is not None else _dependabot_directives(pr)
+    return bool(ignores) or close_cmd is not None
 
 
 def _strip_dependabot_commands(body: str) -> str:
@@ -879,8 +980,26 @@ def _hold_ended(
     )
 
 
+def _group_ignore_targets(
+    pr: Json, directive: tuple[dict[str, tuple[Json, str]], Json | None] | None
+) -> set[str] | None:
+    """The dependencies a bot-closed group still holds, or None when it holds them all.
+
+    Dependabot closes a grouped PR after `@dependabot ignore <dependency>`; only the ignored
+    dependencies are held. A person closing it, a close command, or `ignore this` holds all.
+    """
+    if not is_held_back_pr(pr, directive) or not GROUP.search(pr["title"]) or closed_by_person(pr):
+        return None
+    ignores, close_cmd = directive if directive is not None else _dependabot_directives(pr)
+    if close_cmd is not None or "this" in ignores:
+        return None
+    return set(ignores)
+
+
 def held_packages(
-    prs: list[Json], installed: dict[str, str]
+    prs: list[Json],
+    installed: dict[str, str],
+    directives: dict[int, tuple[dict[str, tuple[Json, str]], Json | None]] | None = None,
 ) -> tuple[defaultdict[int, list[HeldBack]], dict[int, Json]]:
     """Find the packages each held-back closed PR still holds back.
 
@@ -890,11 +1009,20 @@ def held_packages(
     """
     by_pkg: defaultdict[tuple[str, str, str], list[tuple[Json, str, str, str]]] = defaultdict(list)
     incomplete: dict[int, Json] = {}
+    directives = directives or {}
+    targets = {p["number"]: _group_ignore_targets(p, directives.get(p["number"])) for p in prs}
+
+    def holds(p: Json, norm: str) -> bool:
+        allowed = targets[p["number"]]
+        return is_held_back_pr(p, directives.get(p["number"])) and (
+            allowed is None or norm in allowed
+        )
+
     for p in prs:
         updates, missing = pr_updates(p)
         eco = pr_ecosystem(p)
         directory = pr_directory(p)
-        if missing and is_held_back_pr(p):
+        if missing and is_held_back_pr(p, directives.get(p["number"])):
             incomplete[p["number"]] = p
         for name, old, new in updates:
             by_pkg[(eco, directory, norm_pkg(eco, name))].append((p, name, old, new))
@@ -902,34 +1030,58 @@ def held_packages(
     active: defaultdict[int, list[HeldBack]] = defaultdict(list)
     for (eco, directory, _norm), items in sorted(by_pkg.items()):
         items.sort(key=lambda i: when(i[0]["createdAt"]))
-        held = [i for i in items if is_held_back_pr(i[0])]
+        held = [i for i in items if holds(i[0], _norm)]
         if not held:
             continue
-        p, name, old, new = held[-1]
-        p_created = when(p["createdAt"])
-        p_closed = ts(p.get("closedAt"))
-        later = [
-            (i[0], i[3])
-            for i in items
-            if i[0]["number"] != p["number"]
-            and (
-                when(i[0]["createdAt"]) > p_created
-                or (
-                    i[0].get("state") == "MERGED"
-                    and p_closed is not None
-                    and (merged_at := ts(i[0].get("mergedAt"))) is not None
-                    and merged_at > p_closed
-                )
-            )
-        ]
-        have = _lookup_installed(installed, eco, name)
-        have_key, new_key = version(have), version(new)
-        if _hold_ended(p, items, later, new) or (
-            have_key is not None and new_key is not None and have_key >= new_key
-        ):
-            continue
-        active[p["number"]].append(HeldBack(eco, directory, name, old, new, have, later))
+        for p, name, old, new in _selected_holds(held, directives):
+            later = _later_updates(p, items)
+            have = _lookup_installed(installed, eco, name)
+            have_key, new_key = version(have), version(new)
+            if _hold_ended(p, items, later, new) or (
+                have_key is not None and new_key is not None and have_key >= new_key
+            ):
+                continue
+            active[p["number"]].append(HeldBack(eco, directory, name, old, new, have, later))
     return active, incomplete
+
+
+def _selected_holds(
+    held: list[tuple[Json, str, str, str]],
+    directives: dict[int, tuple[dict[str, tuple[Json, str]], Json | None]],
+) -> list[tuple[Json, str, str, str]]:
+    """The latest hold, plus each earlier ignore of this package at a version no hold reaches.
+
+    A later closure at a lower version does not lift an ignore of a higher one, so both stay. Only
+    an ignore of this package counts: `ignore this`, or `ignore <dependency>` naming it.
+    """
+    selected = [held[-1]]
+    for item in reversed(held[:-1]):
+        p, name = item[0], item[1]
+        ignores, _ = directives.get(p["number"]) or _dependabot_directives(p)
+        covers = {"this", norm_pkg(pr_ecosystem(p), name)} & set(ignores)
+        if covers and not any(_at_or_past(other[3], item[3]) for other in selected):
+            selected.append(item)
+    return selected
+
+
+def _later_updates(p: Json, items: list[tuple[Json, str, str, str]]) -> list[tuple[Json, str]]:
+    """Updates to the same package opened after `p`, or merged after it was closed."""
+    p_created = when(p["createdAt"])
+    p_closed = ts(p.get("closedAt"))
+    return [
+        (i[0], i[3])
+        for i in items
+        if i[0]["number"] != p["number"]
+        and (
+            when(i[0]["createdAt"]) > p_created
+            or (
+                i[0].get("state") == "MERGED"
+                and p_closed is not None
+                and (merged_at := ts(i[0].get("mergedAt"))) is not None
+                and merged_at > p_closed
+            )
+        )
+    ]
 
 
 def _decider(
@@ -990,10 +1142,20 @@ def _proposes_newer(q: Json, proposed: str, held: HeldBack) -> bool:
 
 
 def held_back_decision(
-    rules: Rules, p: Json, entries: list[HeldBack], *, grouped_gap: bool
+    rules: Rules,
+    p: Json,
+    entries: list[HeldBack],
+    *,
+    grouped_gap: bool,
+    directive: tuple[dict[str, tuple[Json, str]], Json | None] | None = None,
 ) -> Decision:
     """The decision behind one closed PR (manual, deleted account, or @dependabot ignore/close)."""
-    active_ignore, ignore_line, close_cmd = dependabot_directive(p)
+    ignores, close_cmd = directive if directive is not None else _dependabot_directives(p)
+    if entries and GROUP.search(p["title"]) and not closed_by_person(p) and close_cmd is None:
+        # A bot-closed group: report only the ignores behind the packages it still holds.
+        held = {norm_pkg(pr_ecosystem(p), h.name) for h in entries} | {"this"}
+        ignores = {target: value for target, value in ignores.items() if target in held}
+    active_ignore, ignore_line = next(reversed(ignores.values()), (None, None))
     login, decided_at = _decider(p, active_ignore, close_cmd)
     decided_by = login or ("a deleted account" if closed_by_person(p) else "unknown")
 
@@ -1069,11 +1231,17 @@ def held_back_decision(
 
 def held_back_updates(rules: Rules, prs: list[Json], installed: dict[str, str]) -> list[Decision]:
     """One decision per Dependabot pull request held back that still applies."""
-    active, incomplete = held_packages(prs, installed)
+    external = _cross_pr_unignores(prs)
+    directives = {p["number"]: _dependabot_directives(p, external.get(p["number"])) for p in prs}
+    active, incomplete = held_packages(prs, installed, directives)
     by_number = {p["number"]: p for p in prs}
     return [
         held_back_decision(
-            rules, by_number[number], active[number], grouped_gap=number in incomplete
+            rules,
+            by_number[number],
+            active[number],
+            grouped_gap=number in incomplete,
+            directive=directives[number],
         )
         for number in sorted(active.keys() | incomplete.keys())
     ]
