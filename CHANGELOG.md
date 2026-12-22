@@ -4,7 +4,28 @@ Callers pin `v1`, which moves to each release. Changes since `v1` last moved com
 
 ## Unreleased
 
-Nothing yet.
+Fixes and one new trigger for held-back Dependabot updates. Issue IDs, inputs and the evidence report
+schema are unchanged. Some issues may open, and some held-back decisions may change their reason or
+assumptions, as the notes below say.
+
+- Add `command_not_obeyed`: a Dependabot pull request still open more than an hour after a trusted
+  `@dependabot ignore` or `@dependabot close` is now a decision, with the held-back update's own ID.
+  Before, a command Dependabot did not obey recorded nothing, and nothing showed it.
+- Read `assumes:` from the decider's own words only. A declaration that ended the comment, such as
+  `... assumes: dev-only`, ran into the note recheck adds for an ignored update, and was reported as
+  `invalid-declaration`.
+- Take the reason for a command from the comment that gave it, when that comment has words besides
+  the command, so a later remark by the same person no longer replaces it and drops its `assumes:`.
+- An issue whose `dev-only` rests on Dependabot's title alone now says, under its assumptions, why
+  it stays unknown. The note is a silent edit: it posts no comment.
+- Pulls record when each pull request was last closed (`lastClosedAt`), so an ignore Dependabot
+  obeyed before someone reopened the pull request is not reported as `command_not_obeyed`.
+- A trusted `@dependabot reopen` ends a hold only once the pull request was reopened: it is open,
+  or was closed again after the command. Before, the command alone ended it, so a hold could
+  disappear while Dependabot still enforced the ignore. An issue may open for such a hold.
+- Document that GitHub lists `@dependabot unignore` only among its grouped-update commands, that
+  `dev-only` on an update with no alerts stays unknown for as long as the hold lasts, and that
+  reopening the pull request ends a hold.
 
 ## v1.1.1 — 2026-12-22
 

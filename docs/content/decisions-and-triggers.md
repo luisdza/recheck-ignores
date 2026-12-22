@@ -25,7 +25,7 @@ recheck finds six kinds of decision: a dismissed alert, a group of auto-dismisse
 package with open alerts, a held-back update, a code scanning alert, and a secret scanning alert.
 Each kind has a fixed ID format, so the same decision has the same ID on every run. A decision
 with at least one trigger needs another look and gets an issue; a decision with none is only
-listed in the report. There are 15 triggers. Each one names a fact that can be checked, such as
+listed in the report. There are 16 triggers. Each one names a fact that can be checked, such as
 an age, a newer version or a contradicted assumption.
 
 ## The six kinds of decision
@@ -35,7 +35,7 @@ an age, a newer version or a contradicted assumption.
 | Dismissed alert | `dependabot-alert-12` | Dependabot alerts | The person who dismissed it |
 | Auto-dismissed alerts | `dependabot-auto-dismissed-npm-development` | Dependabot alerts | `auto-triage rule` |
 | Open alerts for a package | `dependabot-package-npm-tar` | Dependabot alerts | Nobody |
-| Held-back update | `dependabot-pr-10` | Dependabot pull requests | The person who closed it, or who told Dependabot to ignore it |
+| Held-back update | `dependabot-pr-10` | Dependabot pull requests | The person who closed it, or who told Dependabot to ignore or close it |
 | Code scanning alert | `code-scanning-20` | Code scanning alerts | The person who dismissed it, or nobody if it is open |
 | Secret scanning alert | `secret-scanning-30` | Secret scanning alerts | The person who closed it, or nobody if it is open |
 
@@ -95,11 +95,35 @@ The same information as a list:
 - **Found when:** a Dependabot pull request was closed without merging, by a person or because of a
   trusted `@dependabot` command, and nothing since shows the update was made. The full rules are in
   [Held-back updates in full](#held-back-updates-in-full).
-- **Reason:** the decider's own last comment, with bare `@dependabot` commands removed. Without
-  one, it is the command, or `closed without a comment`.
+- **Reason:** the decider's own words, with bare `@dependabot` commands removed. When the comment
+  holding the command in force has words besides the command, those words are the reason, so a later
+  remark such as `Tracking in #88` does not replace them. Otherwise it is the decider's last
+  comment with words in it; for a pull request a person closed, always their last such comment.
+  Without one, it is the command, or `closed without a comment`. recheck may add a note in
+  brackets after the reason, such as `(Dependabot told to ignore it, so no newer pull request will
+  come)`; `assumes:` is read from the decider's words only, so a declaration that ends the comment
+  is not run into the note.
+- **To change the reason** after a command: post the command again with the new reason in the same
+  comment. That records the decision again.
 - **Triggers it can have:** `no_reason`, `review_due`, `dependabot_ignored`,
   `group_details_unavailable`, `newer_version`, `new_advisory`, and the assumption triggers.
 - **In the code:** `held_back_updates` and `held_back_decision` in `recheck/analyse.py`.
+
+#### An ignore or close command Dependabot did not obey
+
+- **Found when:** a Dependabot pull request is still open more than an hour after a trusted comment
+  told Dependabot to ignore the update or close the pull request, and no later command withdrew
+  it. Dependabot closes the pull request when it acts on such a command, so the hold the comment
+  records is not in force. Nothing else would show it, because an open pull request is not a
+  held-back update.
+- **ID:** the held-back update's own, such as `dependabot-pr-40`, so the same issue carries on once
+  Dependabot closes the pull request.
+- **Reason:** as for a held-back update, from the words beside the command.
+- **Triggers it can have:** `command_not_obeyed`, always; `no_reason`; and the assumption triggers.
+- **Why Dependabot may not obey:** GitHub does not document where in a comment a command may go, or
+  who may give one. Put the command on the comment's first line and the reason below it, and give
+  it from an account with write access to the repository.
+- **In the code:** `_unobeyed_command` and `unobeyed_command_decision` in `recheck/analyse.py`.
 
 ### Code scanning alert
 
@@ -168,15 +192,18 @@ The same information as a list:
   this, and the one exception for the person who closed the pull request.
 - **Directives:** `@dependabot ignore` is tracked for each target, so `@dependabot unignore lodash`
   ends only the ignore on lodash. `@dependabot unignore *` ends them all.
-  `@dependabot reopen` cancels an earlier `@dependabot close`. Two forms end nothing, so the
+  `@dependabot reopen` cancels an earlier `@dependabot close` and `@dependabot ignore this`; it does
+  not end an ignore of a named dependency in a grouped pull request. Two forms end nothing, so the
   ignore stays and stays visible: an unignore with a condition, such as
   `@dependabot unignore lodash 4.x`, which lifts only part of an ignore that recheck cannot tell
   apart; and a bare `@dependabot unignore`, which GitHub does not document as a command.
-- **Unignores on other pull requests:** GitHub documents that an unignore "clears all `ignore`
-  conditions stored for the dependency". It does not document whether that reaches an ignore given
-  on a different pull request; recheck assumes it does, and so applies it only with evidence that
-  Dependabot obeyed it. GitHub documents that an unignore closes the pull request it is posted on,
-  so recheck counts one only when Dependabot closed that pull request within an hour of it. Both
+- **Unignores on other pull requests:** GitHub documents `@dependabot unignore <dependency>` only
+  among its commands for grouped updates, where it "closes the current pull request, clears all
+  `ignore` conditions stored for the dependency, then opens a new pull request". It does not
+  document whether the command works on a pull request for a single update, or whether it reaches
+  an ignore given on a different pull request. recheck assumes both, and so applies an unignore only
+  with evidence that Dependabot obeyed it: Dependabot closed the pull request it was posted on within
+  an hour of it. Both
   pull requests must also have the same ecosystem, directory and target branch, the comment must
   be trusted, and the unignore must come after the ignore. A grouped pull request with no directory
   in its title, a pull request without a target branch, or an ignore with no time is not matched.
@@ -197,6 +224,14 @@ The same information as a list:
   end a hold. The order in which pull requests arrive proves nothing: after
   `@dependabot ignore this major version`, Dependabot goes on to propose lower versions. The
   design decision is [a hold ends only on proof](@/design/07-hold-ends-on-proof.md).
+- **Reopening ends a hold.** GitHub documents that `@dependabot ignore this major version` holds
+  "unless you reopen the pull request". Reopen it in GitHub, and it is open, so it is not a
+  held-back update. If Dependabot had obeyed the ignore before the reopen, the ignore is not
+  reported as `command_not_obeyed`: recheck reads when Dependabot last closed the pull request, and
+  counts only commands given after that. Or comment `@dependabot reopen`: like an unignore, a
+  trusted one counts only with evidence that Dependabot obeyed it, that is, the pull request is
+  open now, or was last closed after the command, which it could be only once reopened. A reopen
+  command on a pull request still closed since before it ends nothing.
 - **Comment history:** the initial query reads the last 20 comments and reviews. Up to 50 closed, unmerged pull requests with incomplete history are then read in full. If history remains incomplete, the reason includes `(closure comment evidence may be truncated; verify on GitHub)` and missing rationale does not trigger `no_reason`.
 
 ## Every trigger
@@ -263,11 +298,29 @@ sample data in `tests/sample.py`.
   `@dependabot unignore` ended it. Dependabot then proposes no newer pull request, so
   `newer_version` can never fire for this package.
 - **Example:** `Dependabot was told to ignore future updates (@dependabot ignore this major version)`
-- **To clear it:** comment `@dependabot unignore <dependency>`, or `@dependabot unignore *`. On a
-  later grouped pull request in the same directory and branch, it counts once Dependabot closes
-  that pull request, as GitHub documents it does. The trigger stays while the ignore is in force,
-  by design.
+- **To clear it:** reopen the pull request, which GitHub documents lifts the ignore; see
+  [Reopening ends a hold](#the-details-behind-each-step). Or comment
+  `@dependabot unignore <dependency>`, or `@dependabot unignore *`. On a
+  later Dependabot pull request in the same ecosystem, directory and branch, it counts once
+  Dependabot closes that pull request. GitHub documents the unignore only for grouped updates, so
+  check that Dependabot closed the pull request. Or upgrade to the held version yourself: GitHub
+  documents that this ends an `ignore this major version`, and recheck ends the hold once a later
+  pull request or the SBOM shows the version installed. The trigger stays while the ignore is in
+  force, by design.
 - **In the code:** `held_back_decision` in `recheck/analyse.py`.
+
+### command_not_obeyed
+
+- **Fires when:** a Dependabot pull request is still open more than an hour after a trusted comment
+  told Dependabot to ignore the update or close the pull request. See
+  [An ignore or close command Dependabot did not obey](#an-ignore-or-close-command-dependabot-did-not-obey).
+- **Example:** `@dependabot ignore this major version was posted 2026-05-31 22:00 UTC, but
+  Dependabot has not closed the pull request, so the update is not held back`
+- **To clear it:** give the command again in a new comment, on its first line, from an account
+  with write access; once Dependabot closes the pull request, the decision becomes a held-back
+  update. Or withdraw it with `@dependabot unignore <dependency>`, or merge or close the pull
+  request.
+- **In the code:** `unobeyed_command_decision` in `recheck/analyse.py`.
 
 ### group_details_unavailable
 

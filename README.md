@@ -209,6 +209,7 @@ for why the pieces are kept apart.
 | `new_advisory` | a new advisory for the same package arrived after the decision |
 | `newer_version` | a later, unmerged Dependabot PR offers the held-back version or a newer one |
 | `dependabot_ignored` | a maintainer told Dependabot to ignore the update, so no newer PR will come |
+| `command_not_obeyed` | a maintainer told Dependabot to ignore the update or close the PR, but the PR is still open more than an hour later, so nothing is held back |
 | `group_details_unavailable` | a closed grouped Dependabot PR has missing or ambiguous package details |
 | `auto_dismissed_severe` | an auto-triage rule dismissed a high or critical alert (a rule's age alone never flags it) |
 | `elevated_exploitation_probability` | GitHub's EPSS score for the advisory is at least `--epss` (default 0.1, a 10% chance of exploitation in 30 days). EPSS is a forecast, not evidence of exploitation; this trigger was called `likely_exploited` until 2026-12 |
@@ -342,6 +343,11 @@ it.
 - **Open code scanning alerts count only if they have a security severity.**
 - **`dev-only` trusts the scope GitHub gives each alert.** For a held-back update with no alert
   it falls back to Dependabot's `(deps-dev)` or `(deps)` title prefix; with neither, it is unknown.
+  A title can contradict it but never support it, so on such an update `dev-only` stays unknown,
+  and keeps `assumption_unverifiable` on the decision, for as long as the hold lasts.
+- **`@dependabot unignore` is documented only for grouped updates.** GitHub does not say whether it
+  works on a single-update pull request, or reaches an ignore given on another pull request. recheck
+  applies one only once Dependabot has closed the pull request it was posted on.
 
 ## Security and licence
 

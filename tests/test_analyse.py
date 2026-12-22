@@ -380,6 +380,120 @@ def test_a_maintainers_ignore_command_is_flagged_because_no_newer_update_will_co
     assert "dependabot_ignored" in flagged(d)["dependabot-pr-61"]
 
 
+HOLD_COMMENT = (
+    "Holding at 6.x: a peer dependency does not support 7 yet. assumes: dev-only\n\n"
+    "@dependabot ignore this major version"
+)
+
+
+def test_an_ignore_dependabot_did_not_obey_is_flagged_while_the_pull_request_stays_open():
+    d = data()  # pulled 2026-06-01T00:00:00Z
+    p = pr(
+        64, "chore(deps-dev): bump typescript from 6.0.0 to 7.0.0", "OPEN", "2026-05-01T00:00:00Z"
+    )
+    p["headRefName"] = "dependabot/npm_and_yarn/typescript-7.0.0"
+    p["comments"] = [trusted("alice", HOLD_COMMENT, "2026-05-31T22:00:00Z")]
+    d["dependabot_prs"] = [p]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-64")
+    assert found.decided_by == "alice"
+    assert found.reason == HOLD_COMMENT.split("\n\n", maxsplit=1)[0]
+    assert found.packages == [("npm", "typescript")]
+    assert flagged(d)["dependabot-pr-64"] == ["assumption_unverifiable", "command_not_obeyed"]
+    why = dict(found.triggers)["command_not_obeyed"]
+    assert why.startswith("@dependabot ignore this major version was posted 2026-05-31 22:00 UTC")
+
+    p["comments"] = [trusted("alice", "@dependabot close", "2026-05-31T22:00:00Z")]
+    assert flagged(d)["dependabot-pr-64"] == ["command_not_obeyed", "no_reason"]
+
+
+def test_an_unobeyed_command_is_not_flagged_too_soon_untrusted_or_withdrawn():
+    d = data()  # pulled 2026-06-01T00:00:00Z
+    p = pr(65, "Bump left from 1.0.0 to 2.0.0", "OPEN", "2026-05-01T00:00:00Z")
+    d["dependabot_prs"] = [p]
+    p["comments"] = [trusted("alice", HOLD_COMMENT, "2026-05-31T23:30:00Z")]
+    assert "dependabot-pr-65" not in flagged(d)  # Dependabot may yet act
+    p["comments"] = [
+        trusted("mallory", HOLD_COMMENT, "2026-05-31T20:00:00Z", association="CONTRIBUTOR")
+    ]
+    assert "dependabot-pr-65" not in flagged(d)  # nothing shows it was a decision
+    p["comments"] = [
+        trusted("alice", "@dependabot ignore this major version", "2026-05-31T20:00:00Z"),
+        trusted("alice", "@dependabot unignore left", "2026-05-31T21:00:00Z"),
+    ]
+    assert "dependabot-pr-65" not in flagged(d)
+
+
+def test_a_reopen_command_ends_a_hold_only_once_the_pull_request_was_reopened():
+    d = data()
+    p = pr(69, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-05-01T00:00:00Z")
+    p.update(closedAt="2026-05-02T00:10:00Z", closedBy="dependabot", closedByBot=True)
+    p["comments"] = [
+        trusted("alice", HOLD_COMMENT, "2026-05-02T00:00:00Z"),
+        trusted("alice", "@dependabot reopen", "2026-05-10T00:00:00Z"),
+    ]
+    d["dependabot_prs"] = [p]
+    # Still closed since before the reopen command: nothing shows Dependabot obeyed it.
+    assert "dependabot_ignored" in flagged(d)["dependabot-pr-69"]
+    # Closed again after the command, so it was reopened in between: the hold has ended.
+    p["closedAt"] = "2026-05-20T00:00:00Z"
+    assert "dependabot-pr-69" not in flagged(d)
+    p.update(closedAt="2026-05-02T00:10:00Z", lastClosedAt="2026-05-20T00:00:00Z")
+    assert "dependabot-pr-69" not in flagged(d)
+    # Open again: not held back, and the obeyed ignore is not reported as unobeyed.
+    p.update(state="OPEN", closedAt=None)
+    assert "dependabot-pr-69" not in flagged(d)
+
+
+def test_a_command_dependabot_obeyed_before_a_reopen_is_not_flagged():
+    d = data()  # pulled 2026-06-01T00:00:00Z
+    p = pr(68, "Bump left from 1.0.0 to 2.0.0", "OPEN", "2026-05-01T00:00:00Z")
+    # Dependabot closed it ten minutes after the ignore; then a person reopened it.
+    p.update(closedBy="dependabot", closedByBot=True, lastClosedAt="2026-05-02T00:10:00Z")
+    p["comments"] = [trusted("alice", HOLD_COMMENT, "2026-05-02T00:00:00Z")]
+    d["dependabot_prs"] = [p]
+    assert "dependabot-pr-68" not in flagged(d)
+    p["comments"].append(trusted("alice", HOLD_COMMENT, "2026-05-30T00:00:00Z"))
+    assert flagged(d)["dependabot-pr-68"] == ["assumption_unverifiable", "command_not_obeyed"]
+    del p["lastClosedAt"]  # a saved pull from before the close time was recorded
+    assert "dependabot-pr-68" not in flagged(d)
+
+
+def test_the_words_beside_the_command_stay_the_reason_after_a_later_remark():
+    d = data()
+    p = pr(66, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-05-01T00:00:00Z")
+    p.update(closedAt="2026-05-02T00:10:00Z", closedBy="dependabot", closedByBot=True)
+    p["comments"] = [
+        trusted("alice", HOLD_COMMENT, "2026-05-02T00:00:00Z"),
+        trusted("alice", "Tracking the upstream fix in #88.", "2026-05-03T00:00:00Z"),
+    ]
+    d["dependabot_prs"] = [p]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-66")
+    assert found.reason.startswith(HOLD_COMMENT.split("\n\n", maxsplit=1)[0])
+    assert [c.name for c in found.checks] == ["dev-only"]
+
+    # A command on its own takes its reason from the decider's last comment, as before.
+    p["comments"][0]["body"] = "@dependabot ignore this major version"
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-66")
+    assert found.reason.startswith("Tracking the upstream fix in #88.")
+    assert found.checks == []
+
+
+def test_a_declaration_ending_the_reason_is_not_run_into_recheck_notes():
+    d = data()
+    p = pr(67, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-05-01T00:00:00Z")
+    p.update(closedAt="2026-05-02T00:10:00Z", closedBy="dependabot", closedByBot=True)
+    p["comments"] = [trusted("alice", HOLD_COMMENT, "2026-05-02T00:00:00Z")]
+    p["commentCount"] = 30  # more than were read: recheck adds a second note
+    d["dependabot_prs"] = [p]
+    found = next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-67")
+    assert found.reason.endswith(
+        "assumes: dev-only (Dependabot told to ignore it, "
+        "so no newer pull request will come) (closure comment "
+        "evidence may be truncated; verify on GitHub)"
+    )
+    assert [c.name for c in found.checks] == ["dev-only", "incomplete-declaration"]
+
+
 def test_private_members_ignore_near_bot_closure_is_flagged():
     d = data()
     p = pr(61, "Bump left from 1.0.0 to 2.0.0", "CLOSED", "2026-01-01T00:00:00Z")

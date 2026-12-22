@@ -55,7 +55,7 @@ query($q: String!, $endCursor: String) {
       ... on PullRequest {
         number title body state url headRefName baseRefName createdAt closedAt mergedAt
         timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
-          nodes { ... on ClosedEvent { actor { __typename login } } }
+          nodes { ... on ClosedEvent { createdAt actor { __typename login } } }
         }
         comments(last: 20) {
           totalCount
@@ -195,6 +195,8 @@ def prs_from_pages(pages: list[Json]) -> list[Json]:
                     "mergedAt": n["mergedAt"],
                     "closedBy": actor.get("login"),
                     "closedByBot": actor.get("__typename") == "Bot",
+                    # when the last close happened: on a reopened PR, closedAt is null
+                    "lastClosedAt": closes[-1].get("createdAt") if closes else None,
                     "commentCount": comments_conn.get("totalCount", len(comment_nodes)),
                     "comments": [
                         {

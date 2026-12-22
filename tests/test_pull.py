@@ -22,7 +22,9 @@ def node(number, state, actor=None):
         "createdAt": "2026-01-01T00:00:00Z",
         "closedAt": None,
         "mergedAt": None,
-        "timelineItems": {"nodes": [{"actor": actor}] if actor else []},
+        "timelineItems": {
+            "nodes": [{"createdAt": "2026-01-03T00:00:00Z", "actor": actor}] if actor else []
+        },
         "comments": {
             "nodes": [{"author": None, "createdAt": "2026-01-02T00:00:00Z", "body": "hi"}]
         },
@@ -55,6 +57,7 @@ def test_pages_become_one_sorted_list_with_who_closed_each():
     assert (prs[0]["closedBy"], prs[0]["closedByBot"]) == ("carol", False)
     assert (prs[2]["closedBy"], prs[2]["closedByBot"]) == ("dependabot", True)
     assert prs[1]["closedBy"] is None
+    assert (prs[2]["lastClosedAt"], prs[1]["lastClosedAt"]) == ("2026-01-03T00:00:00Z", None)
     assert prs[0]["comments"][0]["author"] is None
     assert prs[0]["body"] == "Updates `a` from 1.0.0 to 1.1.0"
     assert prs[0]["baseRefName"] == "main"
