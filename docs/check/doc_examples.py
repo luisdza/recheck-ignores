@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / "recheck"), str(ROOT / "tests")]
 
 import analyse  # noqa: E402
 import assumptions  # noqa: E402
+import evidence  # noqa: E402
 import issues  # noqa: E402
 import recheck  # noqa: E402
 from analyse import Decision, Json  # noqa: E402
@@ -346,8 +347,56 @@ def ex5_sync() -> str:
     return "\n".join([f"code-scanning-20  {still} in this run", *what_sync_did(gh, 9)])
 
 
+# The evidence report: the sample pull, with three decisions that name claims.
+
+
+def _evidence_example() -> Json:
+    d: Json = data()
+    a = d["dependabot_alerts"][0]
+    a["dismissed_comment"] = "Only used by the test suite. assumes: dev-only"
+    a["dependency"]["scope"] = "development"
+    d["dependabot_alerts"][1]["dismissed_comment"] = "Waiting on upstream. assumes: no-fix"
+    d["code_scanning_alerts"][0]["dismissed_comment"] = "Admin only. assumes: waf-blocks-admin"
+    d["shared_assumptions"] = {"path": assumptions.PATH, "text": WAF}
+    return d
+
+
+def sample_report() -> Json:
+    """The evidence report for that example, as the code writes it."""
+    d = _evidence_example()
+    return evidence.build(
+        d,
+        analyse.analyse(d),
+        analyse.Policy(),
+        run_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        engine_version=recheck.__version__,
+        action_ref=None,
+    )
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, indent=2, sort_keys=True)
+
+
+def ev1_header() -> str:
+    """The evidence report: its sources and policy."""
+    report = sample_report()
+    return _json({"sources": report["sources"], "policy": report["policy"]})
+
+
+def ev1_decision() -> str:
+    """The evidence report: one decision, from a dismissal that names dev-only."""
+    report = sample_report()
+    return _json(next(r for r in report["decisions"] if r["id"] == "dependabot-alert-1"))
+
+
+def ev1_coverage() -> str:
+    """The evidence report: its coverage counts."""
+    return _json(sample_report()["coverage"])
+
+
 BLOCKS: dict[str, Callable[[], str]] = {
     name.replace("_", "-"): fn
     for name, fn in sorted(globals().items())
-    if name.startswith("ex") and name[2:3].isdigit() and callable(fn)
+    if name[:2] in {"ex", "ev"} and name[2:3].isdigit() and callable(fn)
 }

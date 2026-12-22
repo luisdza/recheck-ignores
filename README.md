@@ -178,6 +178,23 @@ Two different things can need a look, and recheck keeps them apart in the report
 Other tools already remind people about open alerts. To recheck only decisions, set the
 `untriaged` input to `false`. Existing reviews remain open until a positive disposition is available.
 
+## Evidence report
+
+Set the `evidence-report` input to a file path, or pass `--evidence-report PATH` on the command
+line, to also write a JSON file saying how each decision was classified and how much of it could
+be assessed. It is off by default, local to the runner, and uploads nothing.
+
+- It holds counts, codes and object ids: no comment text, logins, URLs or secret values.
+- Every decision stays in the denominator, so unknowns are never dropped.
+- It says `not_assessed` for authorization every time: recheck cannot observe who may accept a
+  risk, and a GitHub-only result never claims assurance across an organization.
+- It uses only the GitHub sources recheck already reads, and no new permission.
+
+The file describes open weaknesses. Choose who can read it before uploading it as an artifact.
+See [the evidence report](https://luisdza.github.io/recheck-ignores/evidence-report/) for every
+field, and [decision 12](https://luisdza.github.io/recheck-ignores/design/12-evidence-claim-review-model/)
+for why the pieces are kept apart.
+
 ## What asks for another look
 
 | Trigger | Fires when |
@@ -235,6 +252,7 @@ It writes the report to the job summary, then keeps the issues, labelled `securi
 | `epss` | `0.1` | EPSS probability of exploitation within 30 days that counts as elevated |
 | `untriaged` | `true` | anything else leaves out alerts nobody has decided about |
 | `evidence-days` | `7` | evidence older than this cannot support a named assumption |
+| `evidence-report` | _(off)_ | a file path: also write the [evidence report](https://luisdza.github.io/recheck-ignores/evidence-report/), a local JSON file of counts and codes |
 
 The action rejects review and evidence windows that are not positive whole numbers, and EPSS values outside `0` to `1`.
 The Action verifies the source and workflow repository ID and requires the same repository for issue publication. Cross-repository publication is refused because equivalent audiences cannot be established. Reports and issues escape untrusted text and only link to the source repository.

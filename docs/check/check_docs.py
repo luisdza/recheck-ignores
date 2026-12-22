@@ -10,9 +10,11 @@ It checks that:
   other way round;
 - every action input in action.yml is in the inputs tables on the guides page and in the
   README, and the other way round;
+- the evidence report page lists every field, disposition, cohort and claim outcome the code
+  produces, and no other;
 - every test named in the docs or the README exists;
-- every block on the examples page marked <!-- generated: NAME --> is exactly what
-  doc_examples.NAME produces from the code, and every generator is used.
+- every block on the examples and evidence report pages marked <!-- generated: NAME --> is
+  exactly what doc_examples.NAME produces from the code, and every generator is used.
 
 Standard library only, like the action. Mermaid syntax is checked by mermaid.mjs.
 """
@@ -36,6 +38,7 @@ sys.path[:0] = [str(HERE), str(ROOT / "recheck")]
 import doc_examples  # noqa: E402
 
 import assumptions  # noqa: E402
+import evidence  # noqa: E402
 import issues  # noqa: E402
 
 if TYPE_CHECKING:
@@ -128,11 +131,12 @@ def action_inputs() -> set[str]:
     return set(re.findall(r"^  ([a-z0-9-]+):$", block.group(1), re.MULTILINE))
 
 
-def compare(what: str, where: str, in_code: set[str], in_docs: set[str]) -> list[str]:
+def compare(what: str, where: str, in_code: Iterable[str], in_docs: set[str]) -> list[str]:
     """A problem for each name only one side has."""
-    return [f"{where}: no entry for the {what} {n}" for n in sorted(in_code - in_docs)] + [
+    code = set(in_code)
+    return [f"{where}: no entry for the {what} {n}" for n in sorted(code - in_docs)] + [
         f"{where}: names the {what} {n}, which the code does not have"
-        for n in sorted(in_docs - in_code)
+        for n in sorted(in_docs - code)
     ]
 
 
@@ -175,6 +179,7 @@ def check_lists() -> list[str]:
         ),
         ("input", "the guides page", inputs, guides_page, "### Inputs", TABLE_NAME),
         ("input", "README.md", inputs, readme, "### Inputs", TABLE_NAME),
+        *report_checks(),
     ]
     for what, where, in_code, page, heading, pattern in checks:
         try:
@@ -185,6 +190,21 @@ def check_lists() -> list[str]:
             continue
         problems += compare(what, where, in_code, names)
     return problems
+
+
+def report_checks() -> list[tuple[str, str, Iterable[str], Path, str, re.Pattern[str]]]:
+    """What the evidence report page must list: what the code writes, and no more."""
+    report = doc_examples.sample_report()
+    claimed = next(r for r in report["decisions"] if r["claims"])
+    page, where = CONTENT / "evidence-report.md", "the evidence report page"
+    return [
+        ("report field", where, set(report), page, "### Top-level fields", TABLE_NAME),
+        ("decision field", where, set(claimed), page, "### Decision fields", TABLE_NAME),
+        ("claim field", where, set(claimed["claims"][0]), page, "### Claim fields", TABLE_NAME),
+        ("disposition", where, set(evidence.DISPOSITIONS), page, "## Dispositions", TABLE_NAME),
+        ("cohort", where, set(evidence.COHORTS), page, "## Cohorts", TABLE_NAME),
+        ("claim outcome", where, set(assumptions.OUTCOMES), page, "## Claim outcomes", TABLE_NAME),
+    ]
 
 
 def check_test_names() -> list[str]:
@@ -198,41 +218,49 @@ def check_test_names() -> list[str]:
     ]
 
 
+GENERATED_ON = ("examples.md", "evidence-report.md")  # the pages with generated blocks
+
+
 def check_examples(*, write: bool) -> list[str]:
-    """Each generated block on the examples page against what the code produces now."""
-    path = CONTENT / "examples.md"
-    page = read(path)
-    problems = [
-        f"examples.md: marker {name!r} is not followed by a fenced block"
-        for name in LOOSE_MARKER.findall(page)
-        if name not in {m.group(1) for m in MARKER.finditer(page)}
-    ]
+    """Each generated block, on every page that has them, against what the code produces now."""
+    problems: list[str] = []
     used: set[str] = set()
+    for filename in GENERATED_ON:
+        path = CONTENT / filename
+        page = read(path)
+        problems += [
+            f"{filename}: marker {name!r} is not followed by a fenced block"
+            for name in LOOSE_MARKER.findall(page)
+            if name not in {m.group(1) for m in MARKER.finditer(page)}
+        ]
 
-    def replace(m: re.Match[str]) -> str:
-        name, shown = m.group(1), m.group(2)
-        used.add(name)
-        generate = doc_examples.BLOCKS.get(name)
-        if generate is None:
-            problems.append(f"examples.md: no generator for the block {name}")
+        def replace(
+            m: re.Match[str], filename: str = filename, problems: list[str] = problems
+        ) -> str:
+            name, shown = m.group(1), m.group(2)
+            used.add(name)
+            generate = doc_examples.BLOCKS.get(name)
+            if generate is None:
+                problems.append(f"{filename}: no generator for the block {name}")
+                return m.group(0)
+            expected = generate()
+            if expected != shown:
+                if not write:
+                    problems.append(
+                        f"{filename}: the block {name} differs from the code:\n"
+                        f"{diff(shown, expected)}"
+                    )
+                return m.group(0).replace(shown, expected, 1)
             return m.group(0)
-        expected = generate()
-        if expected != shown:
-            if not write:
-                problems.append(
-                    f"examples.md: the block {name} differs from the code:\n{diff(shown, expected)}"
-                )
-            return m.group(0).replace(shown, expected, 1)
-        return m.group(0)
 
-    updated = MARKER.sub(replace, page)
+        updated = MARKER.sub(replace, page)
+        if write and updated != page:
+            path.write_text(updated, encoding="utf-8", newline="\n")
+            print(f"{filename}: generated blocks rewritten")
     problems += [
-        f"examples.md: the generator {n} has no block"
+        f"the generator {n} has no block on any page"
         for n in sorted(set(doc_examples.BLOCKS) - used)
     ]
-    if write and updated != page:
-        path.write_text(updated, encoding="utf-8", newline="\n")
-        print("examples.md: generated blocks rewritten")
     return problems
 
 

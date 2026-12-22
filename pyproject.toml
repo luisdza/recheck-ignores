@@ -47,7 +47,7 @@ files = ["recheck", "tests", "docs/check"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["test_analyse", "test_assumptions", "test_issues", "test_pull", "conftest", "sample"]
+module = ["test_analyse", "test_assumptions", "test_evidence", "test_issues", "test_pull", "conftest", "sample"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false

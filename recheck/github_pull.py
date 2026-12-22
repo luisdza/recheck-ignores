@@ -497,7 +497,7 @@ def pull(repo: str) -> Json:
         "repo_id": meta.get("id"),
         "started_at": started_at,
         "settings": {
-            k: meta.get(k) for k in ("private", "default_branch", "security_and_analysis")
+            k: meta.get(k) for k in ("id", "private", "default_branch", "security_and_analysis")
         },
         "dependabot_alerts": api_list(f"repos/{repo}/dependabot/alerts?per_page=100"),
         "dependabot_prs": dependabot_prs(repo),

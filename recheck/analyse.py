@@ -1225,6 +1225,8 @@ def analyse(
                     assumptions.UNKNOWN,
                     "decision rationale may be truncated",
                     "assumption_unverifiable",
+                    "incomplete_declaration",
+                    "absent",
                 )
             )
         d.triggers += [(c.trigger, f"{c.name}: {c.evidence}") for c in d.checks if c.trigger]

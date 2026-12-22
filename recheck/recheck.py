@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 sys.dont_write_bytecode = True
 
 import assumptions  # noqa: E402
+import evidence  # noqa: E402
 import github_pull  # noqa: E402
 import issues  # noqa: E402
 from analyse import Json, Policy, analyse, available, when  # noqa: E402
@@ -249,6 +250,11 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 - CLI validation and publica
         help="leave out alerts nobody has decided about; report and recheck only decisions",
     )
     ap.add_argument(
+        "--evidence-report",
+        type=Path,
+        help="also write a minimized evidence report, as JSON, to this local file",
+    )
+    ap.add_argument(
         "--open-issues", action="store_true", help="open, update and close issues with gh"
     )
     ap.add_argument(
@@ -283,6 +289,19 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 - CLI validation and publica
         decisions = [d for d in decisions if d.kind != "untriaged"]
     text = report(data, decisions)
     print(text)
+    if args.evidence_report:
+        evidence_report = evidence.build(
+            data,
+            decisions,
+            policy,
+            run_at=datetime.now(timezone.utc),
+            engine_version=__version__,
+            action_ref=os.environ.get("RECHECK_ACTION_REF"),
+            untriaged=not args.skip_untriaged,
+        )
+        args.evidence_report.parent.mkdir(parents=True, exist_ok=True)
+        args.evidence_report.write_text(evidence.dumps(evidence_report), encoding="utf-8")
+        print(f"Wrote the evidence report (schema {evidence.SCHEMA_VERSION}) to this runner.\n")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as f:
             f.write(text)
