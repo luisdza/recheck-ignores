@@ -13,6 +13,8 @@ It checks that:
 - the evidence report page lists every field, disposition, cohort and claim outcome the code
   produces, and no other;
 - every test named in the docs or the README exists;
+- every `luisdza/recheck-ignores@` reference in the README, the examples and the docs names the
+  newest release in CHANGELOG.md, so a release cannot leave callers copying an older version;
 - every block on the examples and evidence report pages marked <!-- generated: NAME --> is
   exactly what doc_examples.NAME produces from the code, and every generator is used.
 
@@ -207,6 +209,35 @@ def report_checks() -> list[tuple[str, str, Iterable[str], Path, str, re.Pattern
     ]
 
 
+RELEASE_HEADING = re.compile(r"^## (v\d+\.\d+\.\d+)\b", re.MULTILINE)
+ACTION_REF = re.compile(r"luisdza/recheck-ignores@([^\s`'\")\]]+)")
+HISTORY = ("design",)  # folders under docs/content that record past decisions, refs and all
+
+
+def check_version_pins() -> list[str]:
+    """Every reference to the action, outside the design history, names the newest release."""
+    releases = RELEASE_HEADING.findall(read(ROOT / "CHANGELOG.md"))
+    if not releases:
+        return ["CHANGELOG.md: no `## vX.Y.Z` release heading"]
+    newest = releases[0]
+    pages = [
+        ROOT / "README.md",
+        *sorted((ROOT / "examples").glob("*.yml")),
+        *(
+            p
+            for p in sorted(CONTENT.rglob("*.md"))
+            if p.relative_to(CONTENT).parts[0] not in HISTORY
+        ),
+    ]
+    return [
+        f"{page.relative_to(ROOT).as_posix()}: uses luisdza/recheck-ignores@{ref}; "
+        f"the newest release is {newest}"
+        for page in pages
+        for ref in ACTION_REF.findall(read(page))
+        if ref != newest
+    ]
+
+
 def check_test_names() -> list[str]:
     """Every test the docs or the README name, against the tests that exist."""
     tests = {n for f in (ROOT / "tests").glob("test_*.py") for n in TEST_DEF.findall(read(f))}
@@ -278,7 +309,9 @@ def diff(shown: str, expected: str) -> str:
 def main() -> int:
     """Run every check; print each problem; exit 1 if there is any."""
     write = "--write" in sys.argv[1:]
-    problems = check_lists() + check_test_names() + check_examples(write=write)
+    problems = (
+        check_lists() + check_version_pins() + check_test_names() + check_examples(write=write)
+    )
     for p in problems:
         print(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
     if problems:

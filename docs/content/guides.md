@@ -11,7 +11,7 @@ group = "Using it"
 - Add recheck to a repository, with its permissions, inputs and first run.
 - Name assumptions in a dismissal, and define a shared assumption.
 - Use a separate read token and issues token.
-- Pin the action with a lock file, and move the pin after `v1` moves.
+- Pin the action to a version, and have Dependabot propose each new one.
 - Release a new version, and run recheck locally on a saved pull.
 - Write an evidence report.
 
@@ -37,7 +37,7 @@ The following steps set up a daily run that keeps issues in the same repository.
 1. Copy
    [`examples/security-recheck.yml`](https://github.com/luisdza/recheck-ignores/blob/main/examples/security-recheck.yml)
    to `.github/workflows/security-recheck.yml` in the repository to check. Expected result: a new
-   workflow file, with one step, `uses: luisdza/recheck-ignores@v1`.
+   workflow file, with one step, `uses: luisdza/recheck-ignores@v1.2.0`.
 2. Keep its `permissions:` block as it is. Expected result: the job asks for `contents: read`,
    `pull-requests: read`, `vulnerability-alerts: read`, `security-events: read` and
    `issues: write`, and nothing else.
@@ -156,7 +156,7 @@ read token for those.
 
    {% raw %}
    ```yaml
-   - uses: luisdza/recheck-ignores@v1
+   - uses: luisdza/recheck-ignores@v1.2.0
      with:
        read-token: ${{ secrets.SECURITY_READ_TOKEN }}
    ```
@@ -172,63 +172,77 @@ Run the workflow in the repository being checked. Cross-repository workflow logs
 **Not verified:** with a new token. Following these steps once on a test repository would verify
 them.
 
-## Pin the action with a lock file
+## Pin the action and keep it current
 
-A tag such as `v1` can be moved to other code. A lock file records the commit `v1` pointed to, so
-the code that runs only changes in a pull request. This guide uses the `gh actions-lock` extension
-for the GitHub CLI.
+Each release is a version tag, such as `v1.2.0`, and no tag ever moves. So the code a workflow runs
+changes only when its `uses:` line changes, in a pull request. The reasons are in
+[decision 13](@/design/13-exact-version-tags.md).
 
-1. In the calling repository, run `gh actions-lock`. Expected result: `✓ All N workflows valid`.
-   This checks that each action has an entry in `.github/workflows/actions.lock`. It does not
-   check whether a tag has moved since.
-2. After `v1` moves, run
-   `gh actions-lock --relock .github/workflows/security-recheck.yml`. Expected result: in
-   `actions.lock`, the line for `luisdza/recheck-ignores@v1` changes to the new commit. Pins for
-   other workflows do not change, because only this workflow was named.
-3. Commit the changed `actions.lock` on a branch, and open a pull request. Expected result: a
-   one-line change.
-4. Merge it, then run the security recheck workflow by hand. Expected result: the run passes,
-   using the commit now in `actions.lock`.
+1. In the calling repository, add GitHub Actions to `.github/dependabot.yml`:
 
-**Verified:** these steps were followed on a real repository when `v1` moved on 2026-12-21.
+   ```yaml
+   version: 2
+   updates:
+     - package-ecosystem: github-actions
+       directory: /
+       schedule:
+         interval: weekly
+       cooldown:
+         default-days: 7
+   ```
+
+   Expected result: when a new recheck-ignores version is released, Dependabot opens a pull request
+   that changes the `uses:` line, once the release is 7 days old. The cooldown leaves time for a
+   bad release to be caught before it reaches you.
+2. If you keep a lock file, check out Dependabot's branch and run `gh actions-lock`. Expected
+   result: `✓ All N workflows valid`, and, if Dependabot did not already change it,
+   `.github/workflows/actions.lock` names the new version and its commit. Commit and push any
+   change to the branch.
+3. Merge the pull request, then run the security recheck workflow by hand. Expected result: the
+   run passes, using the new version.
+
+**Verified:** step 2 was followed on a real repository on 2026-12-22, moving from v1.1.1 to v1.2.0.
+**Not verified:** step 1, with a recheck-ignores release; the next release will verify it.
 
 ## Release a new version
 
-This guide is for the maintainer of recheck-ignores. Callers pin the major tag `v1`, so a release
-moves it after publishing a permanent semantic version tag.
+This guide is for the maintainer of recheck-ignores. Each release is a new version tag; no tag ever
+moves. Callers get it as a Dependabot pull request, as in
+[Pin the action and keep it current](#pin-the-action-and-keep-it-current).
 
 1. Merge the change into `main`, with CI passing. Expected result: the Tests, Lint and Action
    workflows pass on `main`.
-2. Choose a new semantic version (for example, `v1.0.0` for the first stable release), prepare release notes and publish a GitHub release for the tested commit. Never move the version tag. Then move `v1` to that same commit, as an annotated tag:
+2. Run the integration fixture on that commit:
+   `gh workflow run integration.yml -R luisdza/recheck-ignores-integration -f ref=COMMIT`.
+   Expected result: the run passes, and its job summary lists the fixture's decisions.
+3. Choose a new semantic version. In a pull request, rename **Unreleased** in `CHANGELOG.md` to
+   `vX.Y.Z — YYYY-MM-DD` and add a new empty **Unreleased** above it, and change every version the
+   README, the guides and `examples/` name to the new one. Expected result:
+   `python docs/check/check_docs.py` passes. It fails while any of them names another version.
+4. Merge it, then tag the merge commit and publish the release:
 
    ```bash
-   git fetch origin --tags --force
-   git tag -fa v1 -m "v1" origin/main
-   git push --force origin v1
+   git fetch origin
+   git tag -a vX.Y.Z -m "vX.Y.Z" origin/main
+   git push origin vX.Y.Z
+   gh release create vX.Y.Z --title "Recheck Ignores vX.Y.Z" --notes-file NOTES.md --verify-tag
    ```
 
-   Expected result: `git ls-remote origin 'refs/tags/v1*'` shows `refs/tags/v1^{}` at the same
-   commit as `origin/main`.
-3. In `CHANGELOG.md`, rename **Unreleased** to `YYYY-MM-DD: v1 at COMMIT`, with the commit from
-   step 2, and add a new empty **Unreleased** section above it. Merge that in a pull request.
-   Expected result: `v1` is unchanged, because the changelog is not part of the action.
-4. Tell callers that pin `v1` with a lock file to relock, as in
-   [Pin the action with a lock file](#pin-the-action-with-a-lock-file). Expected result: callers
-   without a lock file run the new version on their next run, with no change.
+   `NOTES.md` holds the release's section of the changelog. Expected result: the release is listed
+   as Latest. Never move or delete a version tag.
+5. In the integration fixture, change `security-recheck.yml` to the new version and run it. Expected
+   result: the run passes, installing the action the way callers do.
 
-**Warning:** moving `v1` changes the code every caller without a lock file runs, on their next
-run. A breaking change needs a new major tag, such as `v2`. The reasons are in
-[decision 11](@/design/11-one-major-tag.md).
+**Warning:** a breaking change needs a new major version, such as `v2.0.0`. Dependabot proposes it
+like any other release; say in the changelog what each caller must change.
 
-**Verified:** these steps were followed for each release on 2026-12-21.
+**Verified:** release tagging and the fixture run, for v1.2.0 on 2026-12-22.
 
 ### Roll back a release
 
-If a release causes a regression, notify callers in the changelog and identify the last verified
-compatible commit. Move only the moving `v1` tag back to that commit using the same annotated tag
-procedure above. Existing exact-version tags stay fixed. Run the report-only example with the
-restored tag, verify coverage and check issue sync on the integration fixture. Publish a new patch
-release once the regression is fixed. Users who pin a commit or version choose when to switch.
+If a release causes a regression, say so in the changelog, and publish a new patch release from the
+last good code: revert the change on `main` and release it as above. Never move or delete a version
+tag; callers on the bad version get the fix as a Dependabot pull request, like any release.
 
 ## Run it locally on a saved pull
 
@@ -275,13 +289,14 @@ read it before you upload it, and do not attach it to an issue.
 
 ## Check your understanding
 
-1. You run `gh actions-lock` after `v1` moved, and it says all workflows are valid. Does the
-   workflow now run the new code?
+1. A new recheck-ignores version is released today. When does a workflow pinned to the previous
+   version run it?
 
     <details><summary>Answer</summary>
 
-    No. Without `--relock`, it only checks that each action has an entry; the entry still names
-    the old commit. See [Pin the action with a lock file](#pin-the-action-with-a-lock-file).
+    Only once its `uses:` line names the new version: when you merge Dependabot's pull request for
+    it, which comes after the cooldown, or change it yourself. No tag moves. See
+    [Pin the action and keep it current](#pin-the-action-and-keep-it-current).
 
     </details>
 

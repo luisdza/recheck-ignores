@@ -1,10 +1,18 @@
 # Changelog
 
-Callers pin `v1`, which moves to each release. Changes since `v1` last moved come first.
+Each release is a version tag, such as `v1.2.0`, that never moves. Changes not yet released come
+first. Until v1.2.0, a `v1` tag also moved to each release; the entries headed `v1 at COMMIT` are
+from then.
 
 ## Unreleased
 
-Nothing yet.
+- Stop moving a `v1` tag; it is removed. Pin an exact version, such as `v1.2.0`, and add
+  Dependabot's `github-actions` updates to get each release as a pull request. A workflow that
+  still says `@v1` fails with "unable to resolve action": change it to `@v1.2.0`. See
+  [decision 13](https://luisdza.github.io/recheck-ignores/design/13-exact-version-tags/).
+- The docs check fails while the README, the examples or the guides name any version but the
+  newest release, so a release always updates what callers copy.
+- The release guide runs the integration fixture on the release commit before tagging.
 
 ## v1.2.0 — 2026-12-22
 

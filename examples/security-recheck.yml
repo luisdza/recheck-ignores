@@ -23,9 +23,9 @@ jobs:
       security-events: read        # code scanning alerts
       issues: write                # one issue per decision that needs another look
     steps:
-      # A tag can be moved. To pin, use the commit `git rev-parse "v1^{commit}"` prints, or
-      # record it in an actions lockfile.
-      - uses: luisdza/recheck-ignores@v1
+      # A version tag never moves. To get each new release as a pull request, add Dependabot's
+      # github-actions updates: https://luisdza.github.io/recheck-ignores/guides/
+      - uses: luisdza/recheck-ignores@v1.2.0
         with:
           open-issues: "true"
           # read-token: ${{ secrets.SECURITY_READ_TOKEN }}   # to read secret scanning alerts too

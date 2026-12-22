@@ -51,7 +51,7 @@ recheck does imperfectly.
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `closed without a comment` on a held-back update whose closer did comment | The caller runs a version from before 2026-12-21, and the closer's organisation membership is private. | Move the pin: see [Pin the action with a lock file](@/guides.md#pin-the-action-with-a-lock-file). |
+| `closed without a comment` on a held-back update whose closer did comment | The caller runs a version from before 2026-12-21, and the closer's organisation membership is private. | Move the pin: see [Pin the action and keep it current](@/guides.md#pin-the-action-and-keep-it-current). |
 | The same, with a current version | The comment history may be incomplete even after a bounded follow-up read. See [issue #42](https://github.com/luisdza/recheck-ignores/issues/42). | Lock the conversation on closed Dependabot pull requests. |
 | `assumption_unverifiable` with `not a known assumption (known: ...)` | The name is misspelt, or it is a shared assumption the file does not define. | Use a name from the list the message gives, or define it in `.github/recheck-assumptions.json`. |
 | `assumption_unverifiable` with `defined wrongly in .github/recheck-assumptions.json: ...` | The definition breaks a rule, such as a missing `expires`. The message says which. | Correct the definition. The rules are in [Shared assumptions](@/assumptions.md#shared-assumptions). |
@@ -64,7 +64,7 @@ recheck does imperfectly.
 |---|---|---|
 | An issue did not close, though its alert was fixed | Its source was unavailable in that run. recheck never closes an issue it could not check. | Read the run's coverage table, and fix the source. The issue closes on the next run that reads it. |
 | An issue did not close, and its source was read | The decision is still flagged for another reason. | Read the issue's **Why review?** section, or the report's **Needs another look** list. |
-| A comment on every issue, every day | The caller runs a version from before 2026-12-21, which commented whenever a day count changed. | Move the pin: see [Pin the action with a lock file](@/guides.md#pin-the-action-with-a-lock-file). |
+| A comment on every issue, every day | The caller runs a version from before 2026-12-21, which commented whenever a day count changed. | Move the pin: see [Pin the action and keep it current](@/guides.md#pin-the-action-and-keep-it-current). |
 | An issue closed with `Duplicate of #N. Closing.` | Two runs overlapped and each opened an issue for the same decision. recheck keeps the oldest. | Nothing is lost. Keep the example's `concurrency:` block so runs do not overlap. |
 | A held-back update has no issue, though someone commented `@dependabot ignore` | The commenter may have private membership and the command may not be close enough in time to the Dependabot closure. See [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). | Close such pull requests by hand, with a comment saying why, instead of with `@dependabot ignore`. |
 
@@ -73,7 +73,8 @@ recheck does imperfectly.
 | What you see | Cause | Fix |
 |---|---|---|
 | `gh actions-lock` says `✓ All N workflows valid`, but the old behaviour continues | Without `--relock`, it only checks that each action has an entry. It does not move a pin when a tag moves. | Run `gh actions-lock --relock .github/workflows/security-recheck.yml`, and merge the change. |
-| A fix listed in the changelog is not in the run | The caller pins a commit, or `v1` has not moved to that release yet. | Compare the commit in `actions.lock`, or in the workflow, with the commit the [changelog](https://github.com/luisdza/recheck-ignores/blob/main/CHANGELOG.md) gives for the release. |
+| A fix listed in the changelog is not in the run | The caller pins an earlier version or commit. | Compare the version in the workflow's `uses:` line, and the commit in `actions.lock`, with the release the [changelog](https://github.com/luisdza/recheck-ignores/blob/main/CHANGELOG.md) lists the fix under. Merge Dependabot's pull request for it, or change the version yourself. |
+| A workflow that pins the action to `v1` fails with "unable to resolve action" | The moving `v1` tag was removed after v1.2.0. | Change the `uses:` line to the newest version, such as `@v1.2.0`, and relock if you use `actions.lock`. See [decision 13](@/design/13-exact-version-tags.md). |
 
 ## Check your understanding
 

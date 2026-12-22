@@ -106,11 +106,12 @@ What changes would need a new major tag, and how would callers move to it?
 
 - **Candidates:** drop the alias for `likely_exploited`; drop the fallbacks for old saved pulls;
   rename inputs; drop Python 3.10, which allows TOML.
-- **How callers move:** publish `v2` alongside `v1`, keep fixing `v1` for a stated time, and say
-  in the changelog what each caller must change.
+- **How callers move:** publish `v2.0.0`, keep fixing the newest `v1` release for a stated time,
+  and say in the changelog what each caller must change. Dependabot proposes `v2.0.0` like any
+  other release, and its pull request is where each caller reads what to change.
 
 **What would decide it:** the first change that cannot be made without breaking a caller. See
-[decision 11](@/design/11-one-major-tag.md).
+[decision 13](@/design/13-exact-version-tags.md).
 
 ### Q5. Should a seen EPSS score be acknowledgeable?
 
