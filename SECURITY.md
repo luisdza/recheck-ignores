@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The latest release receives security fixes. Each release is a version tag, such as `v1.2.0`,
+The latest release receives security fixes. Each release is a version tag, such as `v1.3.0`,
 that never moves, so update to the latest release when a security fix is published. Dependabot's
 `github-actions` updates propose each new release as a pull request.
 

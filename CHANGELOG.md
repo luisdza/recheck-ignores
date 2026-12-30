@@ -6,6 +6,11 @@ from then.
 
 ## Unreleased
 
+## v1.3.0 — 2026-12-30
+
+One new way to end a held-back update. Inputs and the evidence report schema are unchanged. A
+comment with a `recheck: removed` line no longer counts as the decider's reason.
+
 - Retire a held-back update whose dependency was removed. A trusted `recheck: removed` comment with
   a reason, on the closed pull request, stops it being flagged while a fresh SBOM lists none of its
   packages; the report lists it and its issue closes. Before, such a hold could never end
