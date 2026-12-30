@@ -112,6 +112,11 @@ original alert. The signals do not prove that the original decision was wrong.
 | Update held back | `dependabot-pr-n` | A person closed a Dependabot PR, or a maintainer told Dependabot to `ignore` or `close` it; no later merged update reached its version, and the SBOM shows the old version is still installed; grouped PRs are tracked as one decision |
 | Secret not revoked | `secret-scanning-n` | An open secret alert, one closed as anything but revoked, or one marked revoked whose validity is active or unknown |
 
+**Removed a dependency?** A held-back update for it never ends by itself. Comment
+`recheck: removed` with a reason on the closed pull request. recheck retires it while the SBOM
+lists none of its packages: see [retiring a removed
+dependency](https://luisdza.github.io/recheck-ignores/decisions-and-triggers/#retiring-a-removed-dependency).
+
 ## Name what a decision assumes
 
 A reason in prose can only be checked for being there. Name what the decision assumes, anywhere
