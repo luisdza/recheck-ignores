@@ -44,6 +44,26 @@ DEPENDABOT_COMMAND = re.compile(
 DEPENDABOT_IGNORE = re.compile(r"^\s*@dependabot\s+ignore\b\s*(\S*)", re.IGNORECASE)
 DEPENDABOT_UNIGNORE = re.compile(r"^\s*@dependabot\s+unignore\b\s*(\S*)", re.IGNORECASE)
 DEPENDABOT_CLOSE = re.compile(r"^\s*@dependabot\s+close\b", re.IGNORECASE)
+# A person's statement, on its own line, that a held-back dependency was removed. See _removal.
+REMOVED = re.compile(
+    r"^ {0,3}recheck:[ \t]*removed(?![\w-])[ \t.,:;\u2013\u2014-]*(.*)$", re.IGNORECASE
+)
+# Ecosystems GitHub's dependency graph reads, so that a package it does not list means something.
+GRAPH_ECOSYSTEMS = frozenset(
+    {
+        "actions",
+        "composer",
+        "go",
+        "maven",
+        "npm",
+        "nuget",
+        "pip",
+        "pub",
+        "rubygems",
+        "rust",
+        "swift",
+    }
+)
 BRANCH_PARTS = 3  # dependabot/<ecosystem>/<rest>
 MAVEN_COORDINATES = 2  # group and artifact, the last two purl path segments
 
@@ -235,6 +255,7 @@ class Decision:
     # The decider's own words, where `assumes:` is read; None: the whole reason. A note recheck
     # adds to the reason would otherwise run into a declaration that ends it.
     stated: str | None = None
+    retired: str = ""  # why this needs no more review: its dependency was removed
 
     @property
     def kind(self) -> str:
@@ -1116,6 +1137,87 @@ def _decider(
     return (cmd.get("author") if cmd else None), at or ts(p.get("closedAt")) or when(p["createdAt"])
 
 
+def _marked_removed(comment: Json) -> str | None:
+    """The reason in a `recheck: removed` comment; "" when it gives none, None without the line.
+
+    Lines inside code fences are skipped, so a comment that only shows the syntax says nothing.
+    """
+    fence: str | None = None
+    marked, words = False, []
+    for line in (comment.get("body") or "").splitlines():
+        if marker := FENCE.match(line.strip()):
+            token = marker.group(1)
+            if fence is None:
+                fence = token
+            elif token[0] == fence[0] and len(token) >= len(fence):
+                fence = None
+        elif fence is None and (found := REMOVED.match(line)):
+            marked = True
+            words.append(found.group(1))
+            continue
+        words.append(line)
+    return _strip_dependabot_commands("\n".join(words)) if marked else None
+
+
+def _removal(p: Json) -> tuple[str, str] | None:
+    """(who, reason) from the latest trusted `recheck: removed` comment, if there is one.
+
+    The person who closed the pull request is trusted on it, as for their reason: see _rationale.
+    """
+    for c in reversed(_sorted_comments(p)):
+        closer = closed_by_person(p) and c.get("author") == p.get("closedBy")
+        if not ((closer and not _is_bot_comment(c)) or _is_trusted_human(c, p)):
+            continue
+        if (why := _marked_removed(c)) is not None:
+            return str(c.get("author")), why
+    return None
+
+
+def _listed(graph: set[PkgKey], ecosystem: str, name: str) -> bool:
+    """Whether the dependency graph lists a package, at any version or none.
+
+    It errs towards listed: an entry with no ecosystem matches by name, and an action matches
+    any action in its repository, such as `github/codeql-action/init`.
+    """
+    want = norm_pkg(ecosystem, name)
+    for eco, found in graph:
+        if eco not in {ecosystem, ""}:
+            continue
+        have = norm_pkg(ecosystem, found)
+        if have == want or (ecosystem == "actions" and have.startswith(f"{want}/")):
+            return True
+    return False
+
+
+def _retire(
+    d: Decision, p: Json, entries: list[HeldBack], graph: set[PkgKey] | None, *, incomplete: bool
+) -> None:
+    """Retire a held-back update whose dependency a person says was removed.
+
+    Both are needed: the person's statement, and a fresh dependency graph that lists none of the
+    packages still held. The graph alone never retires one, since it may not cover everything
+    deployed. Nothing is stored, so the decision returns if a package is listed again.
+    """
+    if (statement := _removal(p)) is None:
+        return
+    who, why = statement
+    if not why:
+        refused = "it gives no reason"
+    elif incomplete or not entries:
+        refused = "not every package in this group could be read"
+    elif graph is None:
+        refused = "no readable, fresh dependency graph (SBOM)"
+    elif unread := sorted(h.name for h in entries if h.ecosystem not in GRAPH_ECOSYSTEMS):
+        refused = f"the dependency graph cannot show the absence of {', '.join(unread)}"
+    elif listed := sorted(h.name for h in entries if _listed(graph, h.ecosystem, h.name)):
+        refused = f"the dependency graph still lists {', '.join(listed)}"
+    else:
+        d.retired = f"{who} says the dependency was removed: {why}"
+        d.triggers.clear()
+        return
+    d.reason += f" (`recheck: removed` by {who} not accepted: {refused})"
+
+
 def _rationale(p: Json, login: str | None, anchor: Json | None = None) -> str | None:
     """The decider's reason: the words beside their command, else their last trusted comment.
 
@@ -1134,6 +1236,7 @@ def _rationale(p: Json, login: str | None, anchor: Json | None = None) -> str | 
             (c, cleaned)
             for c in items
             if c.get("author") == login
+            and _marked_removed(c) is None  # says the hold is obsolete, not why it was made
             and ((closer and not _is_bot_comment(c)) or _is_trusted_human(c, p))
             and (cleaned := _strip_dependabot_commands(c.get("body") or ""))
         ]
@@ -1328,7 +1431,9 @@ def unobeyed_command_decision(rules: Rules, p: Json, command: Json, line: str) -
     return d
 
 
-def held_back_updates(rules: Rules, prs: list[Json], installed: dict[str, str]) -> list[Decision]:
+def held_back_updates(
+    rules: Rules, prs: list[Json], installed: dict[str, str], graph: set[PkgKey] | None = None
+) -> list[Decision]:
     """One decision per Dependabot pull request held back that still applies.
 
     Also one per open pull request whose trusted ignore or close command Dependabot did not
@@ -1338,16 +1443,13 @@ def held_back_updates(rules: Rules, prs: list[Json], installed: dict[str, str]) 
     directives = {p["number"]: _dependabot_directives(p, external.get(p["number"])) for p in prs}
     active, incomplete = held_packages(prs, installed, directives)
     by_number = {p["number"]: p for p in prs}
-    held = [
-        held_back_decision(
-            rules,
-            by_number[number],
-            active[number],
-            grouped_gap=number in incomplete,
-            directive=directives[number],
-        )
-        for number in sorted(active.keys() | incomplete.keys())
-    ]
+    held = []
+    for number in sorted(active.keys() | incomplete.keys()):
+        p, entries = by_number[number], active.get(number, [])
+        gap = number in incomplete
+        d = held_back_decision(rules, p, entries, grouped_gap=gap, directive=directives[number])
+        _retire(d, p, entries, graph, incomplete=gap)
+        held.append(d)
     unobeyed = [
         unobeyed_command_decision(rules, p, *found)
         for p in prs
@@ -1482,18 +1584,26 @@ def analyse(
     fresh_graph = created is not None and timedelta(0) <= check_time - created <= timedelta(
         days=rules.policy.evidence_days
     )
-    installed = installed_versions(data["sbom"]) if available(data, "sbom") and fresh_graph else {}
+    usable = available(data, "sbom") and fresh_graph
+    installed = installed_versions(data["sbom"]) if usable else {}
+    listed = (
+        {found for p in data["sbom"]["packages"] if (found := _sbom_pkg_identity(p))}
+        if usable
+        else None
+    )
     decisions = (
         dismissed_dependabot_alerts(rules, alerts)
         + auto_dismissed_dependabot_alerts(rules, alerts)
         + open_dependabot_alerts(rules, alerts, prs)
-        + held_back_updates(rules, prs, installed)
+        + held_back_updates(rules, prs, installed, listed)
         + code_scanning(rules, source("code_scanning_alerts"))
         + secret_scanning(rules, source("secret_scanning_alerts"))
     )
     evidence = read_evidence(data, rules, installed, checked_at or rules.now)
     resting_on: defaultdict[str, list[str]] = defaultdict(list)
     for d in decisions:
+        if d.retired:
+            continue  # nothing left to test, and it rests on no shared assumption
         d.checks = assumptions.check(d.reason if d.stated is None else d.stated, d, evidence)
         if d.source == "dependabot_prs" and d.prs and _evidence_truncated(d.prs[0]):
             d.checks.append(

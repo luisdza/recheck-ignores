@@ -66,6 +66,7 @@ recheck does imperfectly.
 | An issue did not close, and its source was read | The decision is still flagged for another reason. | Read the issue's **Why review?** section, or the report's **Needs another look** list. |
 | A comment on every issue, every day | The caller runs a version from before 2026-12-21, which commented whenever a day count changed. | Move the pin: see [Pin the action and keep it current](@/guides.md#pin-the-action-and-keep-it-current). |
 | An issue closed with `Duplicate of #N. Closing.` | Two runs overlapped and each opened an issue for the same decision. recheck keeps the oldest. | Nothing is lost. Keep the example's `concurrency:` block so runs do not overlap. |
+| A held-back update is still flagged after `recheck: removed` | A condition for retiring it is not met. | Read the note in brackets after the decision's reason, and see [Retiring a removed dependency](@/decisions-and-triggers.md#retiring-a-removed-dependency). |
 | A held-back update has no issue, though someone commented `@dependabot ignore` | The commenter may have private membership and the command may not be close enough in time to the Dependabot closure. See [issue #41](https://github.com/luisdza/recheck-ignores/issues/41). | Close such pull requests by hand, with a comment saying why, instead of with `@dependabot ignore`. |
 
 ## The action does not run the version you expect

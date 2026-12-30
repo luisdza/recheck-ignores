@@ -234,6 +234,38 @@ The same information as a list:
   command on a pull request still closed since before it ends nothing.
 - **Comment history:** the initial query reads the last 20 comments and reviews. Up to 50 closed, unmerged pull requests with incomplete history are then read in full. If history remains incomplete, the reason includes `(closure comment evidence may be truncated; verify on GitHub)` and missing rationale does not trigger `no_reason`.
 
+### Retiring a removed dependency
+
+A project can drop a dependency altogether, such as in a rewrite. Nothing then proves the held
+version was reached, so the hold would last for ever. To retire it, comment on the closed pull
+request with `recheck: removed` on a line of its own, and say why:
+
+```text
+recheck: removed
+Dropped in the rewrite.
+```
+
+recheck retires the decision only if all of these are true:
+
+- **A trusted person said so.** The same people are trusted as for a reason: see
+  [whose comments are trusted](@/security.md#whose-comments-are-trusted).
+- **The comment gives a reason,** on the same line or another.
+- **The [SBOM](@/glossary.md#sbom) is readable and fresh,** and lists none of the packages still
+  held, at any version. For an action, any action in the same repository counts as listed.
+- **The dependency graph reads the ecosystem:** GitHub Actions, Cargo, Composer, Go, Maven, npm,
+  NuGet, pip, pub, RubyGems or Swift. Absence means nothing for any other, or for a pull request
+  whose ecosystem recheck cannot tell.
+- **For a grouped pull request,** every package in it could be read.
+
+A retired decision has no triggers. The report lists it under **Retired: dependency removed**, and
+its open issue is closed with the reason. Nothing is stored: each run checks again, so the decision
+returns if a package is listed again, the SBOM cannot be read, or the comment is deleted. When a
+statement is not accepted, the decision's reason says why in brackets. A `recheck: removed` comment
+is never taken as the reason for holding the update back.
+
+The graph lists what GitHub found in the repository's manifests, which may not be everything that is
+deployed. So the SBOM alone never retires a decision: a person has to say the dependency is gone.
+
 ## Every trigger
 
 Each trigger below has the same five parts. The example texts are what the code produces for the

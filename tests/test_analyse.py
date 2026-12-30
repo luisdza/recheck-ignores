@@ -1202,3 +1202,142 @@ def test_a_bare_unignore_is_not_a_command_and_ends_nothing():
     assert "dependabot_ignored" in flagged(d)["dependabot-pr-70"]
     held["comments"].append(trusted("alice", "@dependabot unignore *", "2026-01-04T00:00:00Z"))
     assert "dependabot-pr-70" not in flagged(d)
+
+
+def removed_case(body="recheck: removed\nDropped in the rewrite.", packages=(), **comment):
+    """An old held-back npm update with one comment, and a graph listing `packages`."""
+    said = {
+        "author": "alice",
+        "authorAssociation": "OWNER",
+        "createdAt": "2026-05-30T00:00:00Z",
+        "body": body,
+        **comment,
+    }
+    p = pr(
+        50,
+        "Bump example-lib from 1.0.0 to 1.0.1",
+        "CLOSED",
+        "2021-02-01T00:00:00Z",
+        "2021-02-02T00:00:00Z",
+        "alice",
+        comments=[said],
+    )
+    p["headRefName"] = "dependabot/npm_and_yarn/example-lib-1.0.1"
+    d = data()
+    d["dependabot_prs"] = [p]
+    d["sbom"] = graph([{"name": "npm:typescript", "versionInfo": "5.0.0"}, *packages])
+    return d
+
+
+def removed_decision(d):
+    return next(x for x in analyse.analyse(d) if x.id == "dependabot-pr-50")
+
+
+def test_a_removed_dependency_is_retired_when_a_person_says_so_and_the_graph_agrees():
+    found = removed_decision(removed_case())
+    assert found.triggers == []
+    assert found.retired == "alice says the dependency was removed: Dropped in the rewrite."
+    report = recheck.report(removed_case(), analyse.analyse(removed_case()))
+    assert "### Retired: dependency removed (1)" in report
+    assert "| retired |" in report
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["recheck: removed - Dropped.", "Recheck:removed: Dropped.", "Dropped.\nrecheck: removed"],
+)
+def test_the_reason_may_be_on_the_same_line_or_another(body):
+    assert removed_decision(removed_case(body)).retired.endswith(": Dropped.")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "> recheck: removed\nquoting",
+        "```\nrecheck: removed\n```\nThat is the syntax.",
+        "Should we say recheck: removed here?",
+        "recheck: removed-ish, not sure",
+    ],
+)
+def test_only_a_line_of_its_own_marks_a_dependency_removed(body):
+    found = removed_decision(removed_case(body))
+    assert not found.retired
+    assert "not accepted" not in found.reason
+
+
+@pytest.mark.parametrize(
+    ("case", "why"),
+    [
+        ({"body": "recheck: removed"}, "it gives no reason"),
+        ({"packages": [{"name": "npm:example-lib", "versionInfo": "0.1.0"}]}, "still lists"),
+        ({"packages": [{"name": "npm:example-lib"}]}, "still lists"),
+        ({"packages": [{"name": "example-lib"}]}, "still lists"),
+    ],
+)
+def test_a_removal_that_is_not_accepted_stays_flagged_and_says_why(case, why):
+    found = removed_decision(removed_case(**case))
+    assert not found.retired
+    assert {"no_reason", "review_due"} <= {t for t, _ in found.triggers}
+    assert why in found.reason
+
+
+@pytest.mark.parametrize("sbom", [{"unavailable": "disabled"}, None, "stale"])
+def test_a_removal_needs_a_readable_fresh_graph(sbom):
+    d = removed_case()
+    if sbom == "stale":
+        d["sbom"]["creationInfo"]["created"] = "2026-01-01T00:00:00Z"
+    else:
+        d["sbom"] = sbom
+    found = removed_decision(d)
+    assert not found.retired
+    assert "no readable, fresh dependency graph" in found.reason
+
+
+@pytest.mark.parametrize("head", ["dependabot/docker/example-lib-1.0.1", ""])
+def test_absence_means_nothing_for_an_ecosystem_the_graph_does_not_read(head):
+    d = removed_case()
+    d["dependabot_prs"][0]["headRefName"] = head
+    assert not removed_decision(d).retired
+
+
+def test_an_action_is_listed_by_any_action_in_its_repository():
+    d = removed_case(packages=[{"name": "actions:github/codeql-action/init"}])
+    p = d["dependabot_prs"][0]
+    p["title"] = "Bump github/codeql-action from 1.0.0 to 2.0.0"
+    p["headRefName"] = "dependabot/github_actions/github/codeql-action-2.0.0"
+    assert "still lists" in removed_decision(d).reason
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        {"author": "mallory", "authorAssociation": "NONE"},
+        {"author": "helper[bot]", "authorAssociation": "MEMBER"},
+    ],
+)
+def test_only_a_trusted_person_can_mark_a_dependency_removed(comment):
+    assert not removed_decision(removed_case(**comment)).retired
+
+
+def test_the_closer_is_trusted_on_their_own_pull_request():
+    assert removed_decision(removed_case(authorAssociation="CONTRIBUTOR")).retired
+
+
+def test_a_group_is_retired_only_when_every_held_package_is_gone():
+    def group(*names):
+        d = removed_case(packages=[{"name": f"npm:{n}"} for n in names])
+        p = d["dependabot_prs"][0]
+        p["title"] = "Bump the dependencies group across 1 directory with 2 updates"
+        p["body"] = GROUP_BODY
+        return d
+
+    assert removed_decision(group()).retired
+    assert "still lists tar" in removed_decision(group("tar")).reason
+    incomplete = group()
+    incomplete["dependabot_prs"][0]["body"] = "Updates `tar` from 3.0.0 to 4.0.0"
+    assert not removed_decision(incomplete).retired
+
+
+def test_a_removal_comment_is_not_the_reason_once_the_dependency_returns():
+    d = removed_case(packages=[{"name": "npm:example-lib"}])
+    assert "no_reason" in {t for t, _ in removed_decision(d).triggers}

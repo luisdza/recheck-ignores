@@ -519,3 +519,16 @@ def test_p0_write_budget_defers_remaining_findings(monkeypatch):
     done = sync(decisions(), "owner/site", "owner/site", ALL, gh)
     assert len(done["opened"]) == 1
     assert len(done["deferred"]) == 4
+
+
+def test_closes_the_issue_of_a_retired_decision_and_says_why():
+    d = next(x for x in decisions() if x.id == "dependabot-pr-10")
+    gh = FakeGh([issue_for(d, 7)])
+    d.triggers.clear()
+    d.retired = "carol says the dependency was removed: Rewritten, ask @someone."
+    done = sync([d], "owner/site", "owner/site", {"dependabot_prs"}, gh)
+    assert done["closed"] == ["dependabot-pr-10"]
+    args = gh.did("close")[-1]
+    comment = args[args.index("--comment") + 1]
+    assert "carol says the dependency was removed" in comment
+    assert "@someone" not in comment

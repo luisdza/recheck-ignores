@@ -31,6 +31,10 @@ hold on the higher one, so a real decision disappeared.
 - **Any version:** a later pull request that updates from the held version ends it, because the
   held version must have been installed.
 
+A removed dependency never provides this proof. It is not treated as an ended hold: a person can
+[retire it](@/decisions-and-triggers.md#retiring-a-removed-dependency), which also needs an SBOM
+that lists none of its packages.
+
 ## Alternatives considered
 
 - **Order of arrival:** treat a later pull request as newer. Simple, but wrong after an ignore.

@@ -451,11 +451,19 @@ def resolution(
         pr = by_number.get(int(suffix)) if suffix.isdigit() else None
         if pr and pr.get("state") == "MERGED" and timestamp(pr.get("mergedAt")):
             return "GitHub reports that this exact pull request was merged. Closing."
-    prior = timestamp(record.get("decided_at"))
     d = decisions.get(ex_id)
+    return _new_disposition(ex_id, d, timestamp(record.get("decided_at"))) if d else None
+
+
+def _new_disposition(ex_id: str, d: Decision, prior: datetime | None) -> str | None:
+    """What the decision now says that resolves a review: it was retired, or decided again."""
+    if d.retired:
+        return (
+            f"{safe_markdown(d.retired)}\n\n"
+            "The dependency graph lists no held-back package. Closing."
+        )
     if (
-        d
-        and ex_id.startswith(("dependabot-alert-", "code-scanning-", "dependabot-pr-"))
+        ex_id.startswith(("dependabot-alert-", "code-scanning-", "dependabot-pr-"))
         and not d.triggers
         and d.decided_by not in {None, "unknown", "a deleted account"}
         and prior

@@ -113,7 +113,8 @@ The last three matter most:
 
 ## Whose comments are trusted
 
-A comment counts as a decision's reason or as a `@dependabot` directive only if:
+A comment counts as a decision's reason, a `@dependabot` directive or a `recheck: removed` statement
+only if:
 
 1. its author is not a bot; and
 2. GitHub reports their association with the repository as `OWNER`, `MEMBER` or `COLLABORATOR`.

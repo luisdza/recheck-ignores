@@ -151,6 +151,13 @@ def _shared_rows(
     return rows
 
 
+def _review(d: Decision) -> str:
+    """The report's Review column."""
+    if d.retired:
+        return "retired"
+    return "required" if d.triggers else "no current trigger"
+
+
 def report(data: Json, decisions: list[Decision]) -> str:
     """The Markdown report: what was read, what needs another look, and every decision."""
     flagged = [d for d in decisions if d.triggers]
@@ -200,6 +207,13 @@ def report(data: Json, decisions: list[Decision]) -> str:
                 for d in group
             ]
             lines.append("")
+    if retired := [d for d in decisions if d.retired]:
+        lines += ["", f"### Retired: dependency removed ({len(retired)})", ""]
+        lines += [
+            f"- **{issues.source_link(d.id, d.url, data['repo'])}** "
+            f"{issues.safe_markdown(d.subject)}: {issues.safe_markdown(d.retired)}"
+            for d in retired
+        ]
     lines += shared_section(data, decisions)
     if decisions:
         lines += [
@@ -212,7 +226,7 @@ def report(data: Json, decisions: list[Decision]) -> str:
         lines += [
             f"| {issues.safe_markdown(d.id)} | {issues.safe_markdown(d.subject)} | "
             f"{issues.safe_markdown(d.decided_by or 'nobody')} | {d.decided_at:%Y-%m-%d} | "
-            f"{d.state} | {'required' if d.triggers else 'no current trigger'} | "
+            f"{d.state} | {_review(d)} | "
             f"{issues.safe_markdown(d.reason)} |"
             for d in decisions
         ]

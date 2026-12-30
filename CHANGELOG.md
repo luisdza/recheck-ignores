@@ -6,6 +6,10 @@ from then.
 
 ## Unreleased
 
+- Retire a held-back update whose dependency was removed. A trusted `recheck: removed` comment with
+  a reason, on the closed pull request, stops it being flagged while a fresh SBOM lists none of its
+  packages; the report lists it and its issue closes. Before, such a hold could never end
+  ([#77](https://github.com/luisdza/recheck-ignores/issues/77)).
 - Stop moving a `v1` tag; it is removed. Pin an exact version, such as `v1.2.0`, and add
   Dependabot's `github-actions` updates to get each release as a pull request. A workflow that
   still says `@v1` fails with "unable to resolve action": change it to `@v1.2.0`. See
