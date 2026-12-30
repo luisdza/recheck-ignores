@@ -37,7 +37,7 @@ The following steps set up a daily run that keeps issues in the same repository.
 1. Copy
    [`examples/security-recheck.yml`](https://github.com/luisdza/recheck-ignores/blob/main/examples/security-recheck.yml)
    to `.github/workflows/security-recheck.yml` in the repository to check. Expected result: a new
-   workflow file, with one step, `uses: luisdza/recheck-ignores@v1.2.0`.
+   workflow file, with one step, `uses: luisdza/recheck-ignores@v1.3.0`.
 2. Keep its `permissions:` block as it is. Expected result: the job asks for `contents: read`,
    `pull-requests: read`, `vulnerability-alerts: read`, `security-events: read` and
    `issues: write`, and nothing else.
@@ -156,7 +156,7 @@ read token for those.
 
    {% raw %}
    ```yaml
-   - uses: luisdza/recheck-ignores@v1.2.0
+   - uses: luisdza/recheck-ignores@v1.3.0
      with:
        read-token: ${{ secrets.SECURITY_READ_TOKEN }}
    ```
@@ -174,7 +174,7 @@ them.
 
 ## Pin the action and keep it current
 
-Each release is a version tag, such as `v1.2.0`, and no tag ever moves. So the code a workflow runs
+Each release is a version tag, such as `v1.3.0`, and no tag ever moves. So the code a workflow runs
 changes only when its `uses:` line changes, in a pull request. The reasons are in
 [decision 13](@/design/13-exact-version-tags.md).
 
